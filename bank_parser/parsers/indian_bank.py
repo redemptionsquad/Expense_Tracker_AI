@@ -1,6 +1,6 @@
 import re
 import pdfplumber
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from parsers.base import BaseBankParser
 
 class IndianBankParser(BaseBankParser):
@@ -12,7 +12,7 @@ class IndianBankParser(BaseBankParser):
         self.CREDIT_HEADERS.extend(["credits", "credit"])
         self.BALANCE_HEADERS.extend(["balance"])
 
-    def parse_text_fallback(self, pdf_path: str) -> List[Dict[str, Any]]:
+    def parse_text_fallback(self, pdf_path: str, password: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Regex-based text fallback parsing specifically designed for Indian Bank statements.
         This handles statements where columns are collapsed in PDF text extraction.
@@ -21,7 +21,7 @@ class IndianBankParser(BaseBankParser):
         
         # Load PDF text page-by-page
         full_text = ""
-        with pdfplumber.open(pdf_path) as pdf:
+        with pdfplumber.open(pdf_path, password=password) as pdf:
             for page in pdf.pages:
                 text = page.extract_text()
                 if text:

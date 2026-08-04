@@ -2,8 +2,11 @@ import re
 import os
 import json
 from typing import Optional
+# pyrefly: ignore [missing-import]
 from google import genai
+# pyrefly: ignore [missing-import]
 from openai import OpenAI
+# pyrefly: ignore [missing-import]
 from groq import Groq
 
 CACHE_FILE_PATH = os.path.join(os.path.dirname(__file__), "category_cache.json")
@@ -198,7 +201,7 @@ TRANSACTION_TYPE_RULES = [
 def has_cash_withdrawal_signal(description: str) -> bool:
     return bool(re.search(r'\b(nfs/cash|cash wdl|cash withdrawal|atm wdl|atm withdrawal)\b', description.lower()))
 
-def build_normalized_searchable_string(tx: Any) -> str:
+def build_normalized_searchable_string(tx: any) -> str:
     if not tx:
         return ""
         
@@ -206,7 +209,7 @@ def build_normalized_searchable_string(tx: Any) -> str:
         'description', 'narration', 'merchant_name', 'merchant',
         'beneficiary_name', 'beneficiary', 'sender_name', 'sender',
         'receiver_name', 'receiver', 'upi_app_name', 'upi_app',
-        'upi_id', 'vpa', 'reference', 'reference_number',
+        'upi_id', 'upi_reference', 'vpa', 'reference', 'reference_number',
         'transaction_remarks', 'remarks', 'bank_remarks',
         'payment_gateway', 'type', 'transaction_type',
         'additional_details'
@@ -262,7 +265,7 @@ def categorize_transaction_rules(description: str) -> str:
     """
     return categorize_transaction_with_metadata(description)["category"]
 
-def categorize_transaction_with_metadata(tx: Any, amount: Optional[float] = None, cache: Optional[dict] = None) -> dict:
+def categorize_transaction_with_metadata(tx: any, amount: Optional[float] = None, cache: Optional[dict] = None) -> dict:
     """
     Hybrid deterministic categorization with confidence metadata.
     """
@@ -399,7 +402,7 @@ Respond with ONLY the exact category name. Do not include quotes, markdown forma
         try:
             client = genai.Client(api_key=api_keys["GEMINI_API_KEY"])
             result = client.models.generate_content(
-                model='gemini-1.5-flash',
+                model='gemini-2.5-flash',
                 contents=prompt,
             )
             ans = result.text.strip()
@@ -419,8 +422,8 @@ def categorize_transactions_batch(transactions: list, api_keys: dict) -> list:
     """
     cache = load_cache()
     
-    # Track debit descriptions for AI categorization.
-    debit_descriptions = set()
+    # Track debit transactions for AI categorization mapping desc -> dict of details
+    debit_tx_map = {}
     
     # Stage 1: Categorize via amount, user cache, transaction-type regexes, and merchant rules.
     for tx in transactions:
@@ -428,12 +431,18 @@ def categorize_transactions_batch(transactions: list, api_keys: dict) -> list:
         if hasattr(tx, "model_dump"):
             desc = tx.description
             amount = tx.amount
+            merchant = getattr(tx, "merchant_name", "")
+            vpa = getattr(tx, "vpa", "")
         elif isinstance(tx, dict):
             desc = tx.get("description", "")
             amount = tx.get("amount", 0.0)
+            merchant = tx.get("merchant_name", "")
+            vpa = tx.get("vpa", "")
         else:
             desc = getattr(tx, "description", "")
             amount = getattr(tx, "amount", 0.0)
+            merchant = getattr(tx, "merchant_name", "")
+            vpa = getattr(tx, "vpa", "")
             
         try:
             amt_val = float(amount)
@@ -445,36 +454,47 @@ def categorize_transactions_batch(transactions: list, api_keys: dict) -> list:
 
         # Only send to AI if it's a debit AND we don't have a high confidence categorization (e.g., from cache or rules)
         if amt_val < 0 and result.get("confidence", 0) < 80:
-            debit_descriptions.add(desc)
+            if desc not in debit_tx_map:
+                debit_tx_map[desc] = {
+                    "merchant": merchant,
+                    "vpa": vpa,
+                    "desc": desc
+                }
 
     # Stage 2: Batch AI call for every debit description.
-    if debit_descriptions:
-        uncategorized_list = list(debit_descriptions)
+    if debit_tx_map:
         expense_categories = [k for k in CATEGORIES.keys() if k != 'Transfers/Income']
         
         prompt = f"""You are a personal finance assistant.
-Categorize the following transaction descriptions into exactly one of these expense categories:
+Categorize the following transactions into exactly one of these expense categories:
 {expense_categories} or 'Others'.
 
 All of these transactions are debit/expense transactions. Do not categorize any of them as 'Transfers/Income'.
 
 Important:
-- Use the full description, merchant/person name, UPI handle, remarks, and purpose text.
+- Focus on the extracted Merchant Name and VPA (UPI ID) if provided.
 - Do not classify a UPI row as Cash Withdrawal only because it contains "BRANCH : ATM SERVICE BRANCH".
 - Cash Withdrawal only when the description has a real withdrawal signal like ATM WDL, CASH WDL, CASH WITHDRAWAL, or NFS/CASH.
 - If it is only a person name or generic QR with no clear purpose, categorize it as 'Others'.
 
-Transaction descriptions to categorize:
+Transactions to categorize:
 """
-        for i, desc in enumerate(uncategorized_list, start=1):
-            prompt += f"{i}. \"{desc}\"\n"
+        for i, (desc, info) in enumerate(debit_tx_map.items(), start=1):
+            parts = []
+            if info.get("merchant"):
+                parts.append(f"Merchant: {info['merchant']}")
+            if info.get("vpa"):
+                parts.append(f"VPA: {info['vpa']}")
+            parts.append(f"Raw Description: {desc}")
+            
+            prompt += f"{i}. {' | '.join(parts)}\n"
             
         prompt += """
-Respond with a JSON object mapping each exact transaction description to its category.
+Respond with a JSON object mapping each EXACT "Raw Description" to its category.
 Format:
 {
-  "description 1": "CategoryName",
-  "description 2": "CategoryName"
+  "exact raw description 1": "CategoryName",
+  "exact raw description 2": "CategoryName"
 }
 Respond ONLY with the JSON object. Do not include markdown formatting like ```json or ```.
 """
@@ -544,7 +564,7 @@ Respond ONLY with the JSON object. Do not include markdown formatting like ```js
             try:
                 client = genai.Client(api_key=api_keys["GEMINI_API_KEY"])
                 result = client.models.generate_content(
-                    model='gemini-1.5-flash',
+                    model='gemini-2.5-flash',
                     contents=prompt,
                 )
                 res_text = result.text.strip()

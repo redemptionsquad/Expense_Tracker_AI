@@ -11,20 +11,27 @@ const Transactions = () => {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const fetchTransactions = async () => {
+  const fetchTransactions = async (signal) => {
     setLoading(true);
     try {
-      const { data } = await getTransactions();
+      const { data } = await getTransactions(signal);
       setTransactions(data);
     } catch (error) {
-      console.error('Failed to fetch transactions', error);
+      if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+        console.error('Failed to fetch transactions', error);
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchTransactions();
+    const controller = new AbortController();
+    fetchTransactions(controller.signal);
+
+    return () => {
+      controller.abort();
+    };
   }, []);
 
   const handleCategoryChange = async (id, newCategory) => {

@@ -2,9 +2,9 @@ import os
 import tempfile
 import json
 import re
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 # pyrefly: ignore [missing-import]
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Form
 # pyrefly: ignore [missing-import]
 from fastapi.middleware.cors import CORSMiddleware
 # pyrefly: ignore [missing-import]
@@ -131,6 +131,41 @@ def parse_tabular_file(df: 'pd.DataFrame', bank: str) -> List[Dict[str, Any]]:
         })
     return transactions
 
+def parse_maybe_truncated_json_array(res_text: str) -> List[Dict[str, Any]]:
+    """
+    Attempts to parse a potentially truncated JSON list.
+    First tries standard JSON parsing. If that fails, extracts all complete 
+    flat JSON object blocks using regex.
+    """
+    clean_text = res_text.strip()
+    if clean_text.startswith("```json"):
+        clean_text = clean_text.replace("```json", "", 1).rstrip("`").strip()
+    elif clean_text.startswith("```"):
+        clean_text = clean_text.replace("```", "", 1).rstrip("`").strip()
+
+    # 1. Try standard parsing
+    try:
+        parsed = json.loads(clean_text)
+        if isinstance(parsed, list):
+            return parsed
+        elif isinstance(parsed, dict) and "results" in parsed and isinstance(parsed["results"], list):
+            return parsed["results"]
+    except Exception:
+        pass
+
+    # 2. Fallback: Find individual complete curly brace blocks that don't contain inner braces
+    matches = re.findall(r'\{[^{}]*\}', clean_text)
+    transactions = []
+    for m in matches:
+        try:
+            obj = json.loads(m)
+            if isinstance(obj, dict) and "date" in obj and "description" in obj:
+                transactions.append(obj)
+        except Exception:
+            continue
+            
+    return transactions
+
 def parse_pdf_via_ai(text: str, bank: str) -> List[Dict[str, Any]]:
     """
     Fallback method: Uses LLM to extract transaction objects from the PDF text.
@@ -150,6 +185,7 @@ Each object in the array must have the exact following keys:
 Raw text from PDF:
 {text}
 """
+    errors = []
     
     # Try DeepSeek first
     if API_KEYS.get("DEEPSEEK_API_KEY"):
@@ -159,18 +195,15 @@ Raw text from PDF:
             completion = client.chat.completions.create(
                 messages=[{"role": "user", "content": prompt}],
                 model="deepseek-chat",
-                temperature=0
+                temperature=0,
+                max_tokens=4096
             )
             res_text = completion.choices[0].message.content.strip()
-            # Clean markdown block if present
-            if res_text.startswith("```json"):
-                res_text = res_text.replace("```json", "", 1).rstrip("`").strip()
-            elif res_text.startswith("```"):
-                res_text = res_text.replace("```", "", 1).rstrip("`").strip()
-            parsed = json.loads(res_text)
-            if isinstance(parsed, list):
+            parsed = parse_maybe_truncated_json_array(res_text)
+            if parsed:
                 return parsed
         except Exception as e:
+            errors.append(f"DeepSeek: {repr(e)}")
             print("DeepSeek AI parsing failed, falling back...", e)
 
     # Try Groq second
@@ -181,18 +214,15 @@ Raw text from PDF:
             completion = client.chat.completions.create(
                 messages=[{"role": "user", "content": prompt}],
                 model="llama-3.3-70b-versatile",
-                temperature=0
+                temperature=0,
+                max_tokens=4096
             )
             res_text = completion.choices[0].message.content.strip()
-            # Clean markdown block if present
-            if res_text.startswith("```json"):
-                res_text = res_text.replace("```json", "", 1).rstrip("`").strip()
-            elif res_text.startswith("```"):
-                res_text = res_text.replace("```", "", 1).rstrip("`").strip()
-            parsed = json.loads(res_text)
-            if isinstance(parsed, list):
+            parsed = parse_maybe_truncated_json_array(res_text)
+            if parsed:
                 return parsed
         except Exception as e:
+            errors.append(f"Groq: {repr(e)}")
             print("Groq AI parsing failed, falling back...", e)
 
     # Try OpenAI second
@@ -203,17 +233,15 @@ Raw text from PDF:
             completion = client.chat.completions.create(
                 messages=[{"role": "user", "content": prompt}],
                 model="gpt-4o-mini",
-                temperature=0
+                temperature=0,
+                max_tokens=4096
             )
             res_text = completion.choices[0].message.content.strip()
-            if res_text.startswith("```json"):
-                res_text = res_text.replace("```json", "", 1).rstrip("`").strip()
-            elif res_text.startswith("```"):
-                res_text = res_text.replace("```", "", 1).rstrip("`").strip()
-            parsed = json.loads(res_text)
-            if isinstance(parsed, list):
+            parsed = parse_maybe_truncated_json_array(res_text)
+            if parsed:
                 return parsed
         except Exception as e:
+            errors.append(f"OpenAI: {repr(e)}")
             print("OpenAI AI parsing failed, falling back...", e)
 
     # Try Gemini third
@@ -222,24 +250,22 @@ Raw text from PDF:
             from google import genai
             client = genai.Client(api_key=API_KEYS["GEMINI_API_KEY"])
             result = client.models.generate_content(
-                model='gemini-1.5-flash',
+                model='gemini-2.5-flash',
                 contents=prompt,
             )
             res_text = result.text.strip()
-            if res_text.startswith("```json"):
-                res_text = res_text.replace("```json", "", 1).rstrip("`").strip()
-            elif res_text.startswith("```"):
-                res_text = res_text.replace("```", "", 1).rstrip("`").strip()
-            parsed = json.loads(res_text)
-            if isinstance(parsed, list):
+            parsed = parse_maybe_truncated_json_array(res_text)
+            if parsed:
                 return parsed
         except Exception as e:
+            errors.append(f"Gemini: {repr(e)}")
             print("Gemini AI parsing failed...", e)
 
-    raise HTTPException(status_code=500, detail="All AI fallback endpoints failed to parse PDF.")
+    err_details = "; ".join(errors) if errors else "No active API keys found or configured."
+    raise HTTPException(status_code=500, detail=f"All AI fallback endpoints failed to parse PDF. Details: {err_details}")
 
 @app.post("/parse", response_model=ParseResponse)
-async def parse_statement(file: UploadFile = File(...)):
+async def parse_statement(file: UploadFile = File(...), password: Optional[str] = Form(None)):
     """
     Parses a bank statement PDF, CSV, or Excel file.
     Exposes POST /parse.
@@ -259,15 +285,31 @@ async def parse_statement(file: UploadFile = File(...)):
         with os.fdopen(temp_fd, 'wb') as tmp:
             tmp.write(await file.read())
 
+        pdf_password = password if password else None
+
         # Extract raw text to detect bank and for LLM fallback
         raw_text = ""
         
         if ext == ".pdf":
-            with pdfplumber.open(temp_path) as pdf:
-                for page in pdf.pages:
-                    text = page.extract_text()
-                    if text:
-                        raw_text += text + "\n"
+            try:
+                with pdfplumber.open(temp_path, password=pdf_password) as pdf:
+                    for page in pdf.pages:
+                        text = page.extract_text()
+                        if text:
+                            raw_text += text + "\n"
+            except Exception as e:
+                err_type = type(e).__name__
+                err_msg = str(e).lower()
+                if (
+                    "password" in err_msg or 
+                    "encrypt" in err_msg or 
+                    "password" in err_type.lower() or 
+                    "encrypt" in err_type.lower() or
+                    "pdfminer" in err_type.lower() or
+                    err_type in ("PDFPasswordIncorrect", "PDFEncryptionError", "PDFTextExtractionNotAllowed", "PDFException", "PdfminerException")
+                ):
+                    raise HTTPException(status_code=401, detail="PASSWORD_REQUIRED_OR_INCORRECT")
+                raise HTTPException(status_code=400, detail=f"Failed to open PDF file: {err_type} - {str(e)}")
         else:
             raw_text = "Tabular Data"
 
@@ -318,7 +360,7 @@ async def parse_statement(file: UploadFile = File(...)):
         if parser is not None and is_pdf and not transactions:
             try:
                 # 1. First Attempt: Run standard parser (table extraction)
-                result = parser.parse_pdf(temp_path)
+                result = parser.parse_pdf(temp_path, password=pdf_password)
                 transactions = result.get("transactions", [])
                 confidence_score = result.get("confidence_score", 0.0)
                 parser_used = result.get("parser_used", "regex_parser")
@@ -326,7 +368,7 @@ async def parse_statement(file: UploadFile = File(...)):
                 # 2. Retry Attempt: If confidence score is below 80, try fallback parser modes (like text regex fallback)
                 if confidence_score < 80:
                     print(f"Validation confidence low ({confidence_score}%). Retrying with text fallback...")
-                    fallback_txs = parser.parse_text_fallback(temp_path)
+                    fallback_txs = parser.parse_text_fallback(temp_path, password=pdf_password)
                     if fallback_txs:
                         # Re-calculate confidence for text fallback
                         total_rows = len(fallback_txs)
@@ -354,7 +396,7 @@ async def parse_statement(file: UploadFile = File(...)):
                 print(f"Parser exception encountered: {ex}. Retrying via text fallback if possible...")
                 # Try direct text fallback in case of exceptions
                 try:
-                    fallback_txs = parser.parse_text_fallback(temp_path)
+                    fallback_txs = parser.parse_text_fallback(temp_path, password=pdf_password)
                     if fallback_txs:
                         transactions = fallback_txs
                         confidence_score = 75.0  # assign default fallback confidence

@@ -11,18 +11,26 @@ export const AuthProvider = ({ children }) => {
 
   // Initialize Auth state from cookie on initial load
   useEffect(() => {
+    const controller = new AbortController();
+
     const fetchUser = async () => {
       try {
         // Verify cookie and fetch user details
-        const { data } = await axios.get('/api/auth/me');
+        const { data } = await axios.get('/api/auth/me', { signal: controller.signal });
         setUser(data);
       } catch (error) {
-        console.error("Not authenticated");
+        if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+          console.error("Not authenticated");
+        }
       }
       setLoading(false);
     };
 
     fetchUser();
+
+    return () => {
+      controller.abort();
+    };
   }, []);
 
   const login = async (email, password) => {

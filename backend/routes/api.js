@@ -20,19 +20,19 @@ const router = express.Router();
 const upload = multer({ dest: 'uploads/' });
 
 // Auth Routes
-router.post('/auth/register', validate(registerSchema), registerUser);
-router.post('/auth/login', validate(loginSchema), loginUser);
-router.post('/auth/logout', logoutUser);
-router.get('/auth/me', protect, getMe);
+router.post('/api/auth/register', validate(registerSchema), registerUser);
+router.post('/api/auth/login', validate(loginSchema), loginUser);
+router.post('/api/auth/logout', logoutUser);
+router.get('/api/auth/me', protect, getMe);
 
 // Protected POST Routes
-router.post('/upload-statement', protect, upload.single('file'), uploadStatement);
+router.post('/api/upload-statement', protect, upload.single('file'), uploadStatement);
 
 // Protected GET Routes
-router.get('/transactions', protect, getTransactions);
-router.get('/dashboard', protect, getDashboardData);
+router.get('/api/transactions', protect, getTransactions);
+router.get('/api/dashboard', protect, getDashboardData);
 
 // Protected PUT Routes
-router.put('/transaction/:id/category', protect, validate(updateCategorySchema), updateCategory);
+router.put('/api/transaction/:id/category', protect, validate(updateCategorySchema), updateCategory);
 
 export default router;

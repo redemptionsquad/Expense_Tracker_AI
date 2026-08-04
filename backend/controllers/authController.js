@@ -38,6 +38,7 @@ export const registerUser = async (req, res) => {
 
     if (result.insertedId) {
       const token = generateToken(result.insertedId.toString());
+      // console.log(token,"token")
       res.cookie('jwt', token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -51,7 +52,7 @@ export const registerUser = async (req, res) => {
         token, // Added for mobile apps
       });
     } else {
-      res.status(400).json({ error: 'Invalid user data' });
+      res.status(400).send({ error: 'Invalid user data' });
     }
   } catch (error) {
     res.status(500).json({ error: 'Server error' });
@@ -68,6 +69,7 @@ export const loginUser = async (req, res) => {
     // Check for user email
     const usersCollection = User.getCollection();
     const user = await usersCollection.findOne({ email });
+    // console.log(user,"user")
 
     if (user && (await User.matchPassword(password, user.password))) {
       const token = generateToken(user._id.toString());

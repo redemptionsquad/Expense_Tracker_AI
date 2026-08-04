@@ -4,6 +4,7 @@ import Transaction from '../models/Transaction.js';
 
 
 export const uploadStatement = async (req, res) => {
+  console.log("uploading file",req.file)
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded' });
   }
@@ -16,17 +17,23 @@ export const uploadStatement = async (req, res) => {
     try {
       // Create built-in FormData and fetch the Python microservice
       const fileBuffer = fs.readFileSync(req.file.path);
-      
+      console.log("file buffer",fileBuffer)
       let mimeType = 'application/octet-stream';
       if (fileExt === 'pdf') mimeType = 'application/pdf';
       else if (fileExt === 'csv') mimeType = 'text/csv';
       else if (fileExt === 'xls') mimeType = 'application/vnd.ms-excel';
       else if (fileExt === 'xlsx') mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
+      const { password } = req.body;
       const fileBlob = new Blob([fileBuffer], { type: mimeType });
       const formData = new FormData();
+      console.log("file blob",fileBlob)
+      console.log("form data",formData)
       formData.append('file', fileBlob, req.file.originalname);
-
+      if (password) {
+        formData.append('password', password);
+      }
+      console.log("form data after append",formData)
       // Delete local physical file immediately
       fs.unlinkSync(req.file.path);
 
@@ -34,6 +41,10 @@ export const uploadStatement = async (req, res) => {
         method: 'POST',
         body: formData,
       });
+
+      if (response.status === 401) {
+        return res.status(401).json({ error: 'Password required or incorrect.' });
+      }
 
       if (!response.ok) {
         const errorText = await response.text();

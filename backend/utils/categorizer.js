@@ -4,6 +4,9 @@ import { fileURLToPath } from 'url';
 import OpenAI from 'openai';
 import Groq from 'groq-sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { EventEmitter } from 'events';
+
+export const categorizerEvents = new EventEmitter();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -219,6 +222,7 @@ export const saveCategoryCorrection = (description, category) => {
 
   try {
     fs.writeFileSync(cachePath, JSON.stringify(cache, null, 2));
+    categorizerEvents.emit('category_cache_updated', { description: normalizedDesc, category });
   } catch (err) {
     console.error('Failed to save category correction:', err);
   }
@@ -360,6 +364,8 @@ export const categorizeTransaction = (transactionOrDesc, amount) => {
 export const categorizeTransactionsWithAi = async (transactions) => {
   if (!transactions.length) return transactions;
 
+  categorizerEvents.emit('categorization_started', { count: transactions.length });
+
   const prompt = `You are an Indian bank statement transaction categorizer.
 
 Categorize every transaction into exactly one of these categories:
@@ -441,7 +447,7 @@ Return a JSON object like:
   if (!aiResults && process.env.GEMINI_API_KEY) {
     try {
       const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
       const response = await model.generateContent(prompt);
       aiResults = parseAiResponse(response.response.text());
     } catch (error) {
@@ -455,7 +461,7 @@ Return a JSON object like:
 
   const byId = new Map(aiResults.map(item => [Number(item.id), item]));
 
-  return transactions.map((tx, index) => {
+  const categorizedTransactions = transactions.map((tx, index) => {
     const ai = byId.get(index);
     if (!ai) return tx;
 
@@ -470,4 +476,8 @@ Return a JSON object like:
       categorizationSource: 'ai'
     };
   });
+
+  categorizerEvents.emit('categorization_complete', { count: categorizedTransactions.length });
+  
+  return categorizedTransactions;
 };

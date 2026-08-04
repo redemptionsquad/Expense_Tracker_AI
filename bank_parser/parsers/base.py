@@ -1,5 +1,6 @@
 import re
 import os
+# pyrefly: ignore [missing-import]
 import pdfplumber
 import pandas as pd
 from datetime import datetime
@@ -171,7 +172,7 @@ class BaseBankParser:
                 
         return mapping
 
-    def parse_pdf(self, pdf_path: str) -> Dict[str, Any]:
+    def parse_pdf(self, pdf_path: str, password: Optional[str] = None) -> Dict[str, Any]:
         """
         Default table parser. Can be overridden in subclasses.
         """
@@ -185,7 +186,7 @@ class BaseBankParser:
         balance_success = 0
         column_detection_success = False
 
-        with pdfplumber.open(pdf_path) as pdf:
+        with pdfplumber.open(pdf_path, password=password) as pdf:
             for page in pdf.pages:
                 tables = page.extract_tables()
                 if not tables:
@@ -284,7 +285,7 @@ class BaseBankParser:
         # If table parsing didn't find anything, we can run text-based fallback
         if not transactions:
             # Let's delegate to a text-based extraction if subclass overrides it
-            transactions = self.parse_text_fallback(pdf_path)
+            transactions = self.parse_text_fallback(pdf_path, password=password)
             # Recompute successes for text parsing if there are any transactions
             if transactions:
                 total_rows_attempted = len(transactions)
@@ -292,6 +293,13 @@ class BaseBankParser:
                 amount_success = len(transactions)
                 balance_success = len([t for t in transactions if t.get("balance") is not None])
                 column_detection_success = True
+                
+        # Enhance all parsed transactions with UPI specifics
+        for tx in transactions:
+            upi_details = self.extract_upi_details(tx["description"])
+            tx.update(upi_details)
+            if not tx.get("reference") and tx.get("upi_reference"):
+                tx["reference"] = tx["upi_reference"]
                 
         # Validate transactions and calculate confidence score
         confidence_score, validation_passed = self.validate_and_score(
@@ -310,12 +318,41 @@ class BaseBankParser:
             "parser_used": "regex_parser"
         }
 
-    def parse_text_fallback(self, pdf_path: str) -> List[Dict[str, Any]]:
+    def parse_text_fallback(self, pdf_path: str, password: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Fallback parser to parse row text line by line using regex.
         Can be overridden in bank specific subclass.
         """
         return []
+
+    def extract_upi_details(self, description: str) -> Dict[str, str]:
+        """
+        Attempts to extract UPI specific details like VPA, Merchant Name, and UPI Ref from description.
+        Returns a dictionary with extracted fields.
+        """
+        details = {}
+        
+        # 1. Try standard separated UPI format: UPI/DR/Ref/Name/Bank/VPA...
+        upi_pattern = re.compile(r'UPI/(?:DR|CR|P2A|P2M|REV|RET)/([^/]+)/([^/]+)/([^/]+)/([^/]+)(?:/(.*))?', re.IGNORECASE)
+        match = upi_pattern.search(description)
+        if match:
+            details["upi_reference"] = match.group(1).strip() if match.group(1) else ""
+            details["merchant_name"] = match.group(2).strip() if match.group(2) else ""
+            details["vpa"] = match.group(4).strip() if match.group(4) else ""
+            
+            # Clean up 'NA' or empty values
+            if details["merchant_name"].upper() == "NA":
+                details["merchant_name"] = ""
+            if details["vpa"].upper() == "NA":
+                details["vpa"] = ""
+                
+        # 2. If no standard format, just try to find a VPA anywhere in the description
+        if not details.get("vpa"):
+            vpa_match = re.search(r'([\w.-]+@[a-zA-Z0-9.-]+)', description)
+            if vpa_match:
+                details["vpa"] = vpa_match.group(1).lower()
+                
+        return details
 
     def validate_and_score(self, 
                            transactions: List[Dict[str, Any]], 

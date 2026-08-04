@@ -175,7 +175,7 @@ Return ONLY the bulleted list. Do not include introductory text, salutations, or
         try:
             client = genai.Client(api_key=api_keys["GEMINI_API_KEY"])
             result = client.models.generate_content(
-                model='gemini-1.5-flash',
+                model='gemini-2.5-flash',
                 contents=prompt,
             )
             response = result.text.strip()

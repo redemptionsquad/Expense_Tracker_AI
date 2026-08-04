@@ -25,17 +25,25 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     const fetchData = async () => {
       try {
-        const res = await getDashboardData();
+        const res = await getDashboardData(controller.signal);
         setData(res.data);
       } catch (error) {
-        console.error('Failed to load dashboard data', error);
+        if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+          console.error('Failed to load dashboard data', error);
+        }
       } finally {
         setLoading(false);
       }
     };
     fetchData();
+
+    return () => {
+      controller.abort();
+    };
   }, []);
 
   if (loading) {
