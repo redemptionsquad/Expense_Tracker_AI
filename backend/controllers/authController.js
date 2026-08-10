@@ -40,7 +40,7 @@ export const registerUser = async (req, res) => {
       const token = generateToken(result.insertedId.toString());
       // console.log(token,"token")
       res.cookie('jwt', token, {
-        httpOnly: true,
+        httpOnly:false,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'strict',
         maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days

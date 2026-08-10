@@ -1,9 +1,16 @@
-import axios from 'axios';
-
 const API_URL = '/api';
 
-// Configure axios to include cookies with requests
-axios.defaults.withCredentials = true;
+const customFetch = async (url, options = {}) => {
+  options.credentials = 'include';
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    const error = new Error(errorData.message || errorData.error || errorData.details || 'API Error');
+    error.response = { status: response.status, data: errorData };
+    throw error;
+  }
+  return response.json(); 
+};
 
 export const uploadStatement = (file, password) => {
   const formData = new FormData();
@@ -11,22 +18,24 @@ export const uploadStatement = (file, password) => {
   if (password) {
     formData.append('password', password);
   }
-  console.log(formData, "formData")
-  return axios.post(`${API_URL}/upload-statement`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
+  return customFetch(`${API_URL}/upload-statement`, {
+    method: 'POST',
+    body: formData,
   });
 };
 
-export const getTransactions = (signal) => {
-  return axios.get(`${API_URL}/transactions`, { signal });
+export const getTransactions = ({ signal } = {}) => {
+  return customFetch(`${API_URL}/transactions`, { signal });
 };
 
 export const updateTransactionCategory = (id, category) => {
-  return axios.put(`${API_URL}/transaction/${id}/category`, { category });
+  return customFetch(`${API_URL}/transaction/${id}/category`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category }),
+  });
 };
 
-export const getDashboardData = (signal) => {
-  return axios.get(`${API_URL}/dashboard`, { signal });
+export const getDashboardData = ({ signal } = {}) => {
+  return customFetch(`${API_URL}/dashboard`, { signal });
 };

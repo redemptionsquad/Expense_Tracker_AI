@@ -1,9 +1,19 @@
 import React, { createContext, useState, useEffect } from 'react';
-import axios from 'axios';
-
-axios.defaults.withCredentials = true; // Ensure cookies are sent with every auth request
 
 export const AuthContext = createContext();
+
+const customFetch = async (url, options = {}) => {
+  options.credentials = 'include';
+  const response = await fetch(url, options);
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    const error = new Error(errorData.message || errorData.error || errorData.details || 'API Error');
+    error.response = { status: response.status, data: errorData };
+    throw error;
+  }
+  // Some endpoints like logout might return 200 OK without JSON body
+  return response.text().then(text => text ? JSON.parse(text) : {});
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -16,7 +26,7 @@ export const AuthProvider = ({ children }) => {
     const fetchUser = async () => {
       try {
         // Verify cookie and fetch user details
-        const { data } = await axios.get('/api/auth/me', { signal: controller.signal });
+        const data = await customFetch('/api/auth/me', { signal: controller.signal });
         setUser(data);
       } catch (error) {
         if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
@@ -34,18 +44,26 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (email, password) => {
-    const { data } = await axios.post('/api/auth/login', { email, password });
+    const data = await customFetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
     setUser(data);
   };
 
   const register = async (name, email, password) => {
-    const { data } = await axios.post('/api/auth/register', { name, email, password });
+    const data = await customFetch('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, email, password }),
+    });
     setUser(data);
   };
 
   const logout = async () => {
     try {
-      await axios.post('/api/auth/logout');
+      await customFetch('/api/auth/logout', { method: 'POST' });
     } catch (err) {
       console.error(err);
     }

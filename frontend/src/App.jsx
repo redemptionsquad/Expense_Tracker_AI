@@ -1,9 +1,11 @@
 import React, { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Outlet } from 'react-router-dom';
-import { Menu } from 'lucide-react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Sidebar from './components/Sidebar';
+import Header from './components/Header';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
+import UploadModal from './components/UploadModal';
 import './index.css';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -11,55 +13,71 @@ const Transactions = lazy(() => import('./pages/Transactions'));
 const Login = lazy(() => import('./pages/Login'));
 const Register = lazy(() => import('./pages/Register'));
 
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+      retry: 1,
+    },
+  },
+});
+
 const Layout = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
 
-  return  (
-    <div className="flex flex-col md:flex-row min-h-screen">
-      {/* Mobile Top Header */}
-      <div className="md:hidden flex items-center justify-between p-4 bg-[var(--bg-secondary)] border-b border-[var(--border)] sticky top-0 z-40">
-        <div className="logo text-white font-bold text-lg flex items-center gap-2">
-          ExpenseAI
-        </div>
-        <button 
-          onClick={() => setIsMobileMenuOpen(true)}
-          className="text-white p-2"
-        >
-          <Menu size={24} />
-        </button>
-      </div>
+  const handleUploadSuccess = () => {
+    queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
 
+  return (
+    <div className="flex flex-col md:flex-row min-h-screen bg-[var(--bg-canvas)]">
       <Sidebar isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
       
-      <main className="flex-1 p-4 md:p-8 overflow-y-auto">
-        <Outlet />
-      </main>
+      <div className="flex-1 flex flex-col min-w-0">
+        <Header 
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)} 
+          onOpenUpload={() => setIsUploadOpen(true)}
+        />
+        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+          <Outlet context={{ openUploadModal: () => setIsUploadOpen(true) }} />
+        </main>
+      </div>
+
+      <UploadModal 
+        isOpen={isUploadOpen} 
+        onClose={() => setIsUploadOpen(false)} 
+        onUploadSuccess={handleUploadSuccess}
+      />
     </div>
   );
 };
 
 function App() {
   return (
-    <AuthProvider>
-      <Router>
-        <Suspense fallback={
-          <div className="flex flex-col items-center justify-center min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] gap-4">
-            <div className="w-12 h-12 border-4 border-[var(--border)] border-t-[var(--accent-primary)] rounded-full animate-spin"></div>
-            <p className="text-[var(--text-secondary)] font-medium">Loading ExpenseAI...</p>
-          </div>
-        }>
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
-            
-            <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/transactions" element={<Transactions />} />
-            </Route>
-          </Routes>
-        </Suspense>
-      </Router>
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <Router>
+          <Suspense fallback={
+            <div className="flex flex-col items-center justify-center min-h-screen bg-[var(--bg-canvas)] text-[var(--text-main)] gap-4">
+              <div className="w-10 h-10 border-4 border-slate-700 border-t-[var(--accent-emerald)] rounded-full animate-spin"></div>
+              <p className="text-[var(--text-muted)] font-semibold text-sm">Loading ExpenseAI Workspace...</p>
+            </div>
+          }>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              
+              <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/transactions" element={<Transactions />} />
+              </Route>
+            </Routes>
+          </Suspense>
+        </Router>
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
 

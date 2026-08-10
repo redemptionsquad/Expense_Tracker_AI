@@ -15,7 +15,6 @@ import { getTransactions, getDashboardData } from '../controllers/getController.
 import { updateCategory } from '../controllers/updateController.js';
 
 const router = express.Router();
-
 // Setup Multer for file upload
 const upload = multer({ dest: 'uploads/' });
 
@@ -36,3 +35,5 @@ router.get('/api/dashboard', protect, getDashboardData);
 router.put('/api/transaction/:id/category', protect, validate(updateCategorySchema), updateCategory);
 
 export default router;
+
+
