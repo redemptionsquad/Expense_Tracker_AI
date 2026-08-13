@@ -66,11 +66,11 @@ CATEGORIES = {
     ],
     'Utilities': [
         'water', 'electricity', 'internet', 'broadband',
-        'bill', 'current bill', 'power', 'cable',
+        'bill', 'current bill', 'power bill', 'cable',
         'bescom', 'tneb', 'eb bill', 'bsnl'
     ],
     'Recharges': [
-        'recharge', 'jio', 'airtel', 'vi',
+        'recharge', 'jio', 'airtel', 'vodafone idea',
         'vodafone', 'dth', 'tata sky',
         'sun direct', 'mobile recharge'
     ],
@@ -80,7 +80,7 @@ CATEGORIES = {
     ],
     'Transfers/Income': [
         'phonepe', 'gpay', 'google pay', 'paytm',
-        'credit', 'salary', 'freelance',
+        'salary', 'freelance',
         'deposit', 'refund', 'cashback',
         'reward', 'reward points',
         'neft', 'imps', 'rtgs',
@@ -90,7 +90,7 @@ CATEGORIES = {
         'charge', 'charges', 'service charges',
         'sms_chgs', 'uncoll chrg', 'fee',
         'apy', 'gst', 'tax', 'penalty',
-        'emi', 'interest', 'processing fee'
+        'interest', 'processing fee'
     ],
     'Shopping': [
         'amazon', 'amazon pay', 'amazon pay later',
@@ -116,9 +116,9 @@ CATEGORIES = {
     ],
     'Education': [
         'school', 'college', 'tuition',
-        'fee', 'university',
-        'course', 'exam',
-        'udemy', 'coursera',
+        'school fee', 'college fee', 'tuition fee',
+        'university', 'course', 'exam',
+        'udemy', 'coursera', 'linkedin',
         'byjus', 'unacademy'
     ],
     'Rent/Housing': [
@@ -132,7 +132,7 @@ CATEGORIES = {
         'stock', 'groww',
         'zerodha', 'upstox',
         'investment', 'fd',
-        'etmoney', 'coin'
+        'etmoney', 'zerodha coin'
     ],
     'Insurance': [
         'insurance', 'premium',
@@ -172,11 +172,9 @@ CATEGORIES = {
         'loan repayment'
     ],
     'Travel': [
-        'hotel', 'oyo',
-        'booking.com',
-        'airbnb',
-        'goibibo',
-        'makemytrip'
+        'resort', 'lodge', 'stay', 'hostel',
+        'oyo', 'booking.com', 'airbnb',
+        'goibibo', 'makemytrip', 'agoda', 'trivago'
     ],
     'Pets': [
         'pet', 'dog',
