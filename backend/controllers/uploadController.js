@@ -37,7 +37,8 @@ export const uploadStatement = async (req, res) => {
       // Delete local physical file immediately
       fs.unlinkSync(req.file.path);
 
-      const response = await fetch('http://localhost:8000/parse', {
+      const parserUrl = process.env.PARSER_URL || 'http://localhost:8001/parse';
+      const response = await fetch(parserUrl, {
         method: 'POST',
         body: formData,
       });
