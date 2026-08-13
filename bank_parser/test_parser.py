@@ -6,13 +6,14 @@ from categorizer import categorize_transaction_rules
 from insights import generate_insights_summary
 
 # Target sample statement PDF
-pdf_path = "/Users/cmi_10139/Desktop/sasi/expense-analyzer/bank_parser/test_files/AccountStatement_22-06-2026 22_18_09.pdf"
+pdf_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "test_files", "AccountStatement_22-06-2026 22_18_09.pdf"))
 
 print("="*60)
 print("TESTING BANK STATEMENT ANALYZER")
 print("="*60)
 
 # 1. Test Text Extraction & Bank Detection
+# pyrefly: ignore [missing-import]
 import pdfplumber
 raw_text = ""
 with pdfplumber.open(pdf_path) as pdf:

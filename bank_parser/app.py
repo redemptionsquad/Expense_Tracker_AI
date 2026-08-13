@@ -4,6 +4,8 @@ import json
 import re
 from typing import List, Dict, Any, Optional
 # pyrefly: ignore [missing-import]
+import pandas as pd
+# pyrefly: ignore [missing-import]
 from fastapi import FastAPI, UploadFile, File, HTTPException, Form
 # pyrefly: ignore [missing-import]
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,8 +24,10 @@ from parsers.indian_bank import IndianBankParser
 from parsers.hdfc import HDFCBankParser
 from parsers.sbi import SBIBankParser
 
-# Load environment variables
-load_dotenv(dotenv_path="/Users/cmi_10139/Desktop/sasi/expense-analyzer/backend/.env")
+# Load environment variables (dynamically locate backend/.env relative to this file)
+backend_env = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend", ".env"))
+load_dotenv(dotenv_path=backend_env)
+load_dotenv()  # also load local .env if present
 
 app = FastAPI(
     title="Bank Statement Analyzer API",
@@ -48,9 +52,7 @@ API_KEYS = {
     "DEEPSEEK_API_KEY": os.getenv("DEEPSEEK_API_KEY")
 }
 
-def parse_tabular_file(df: 'pd.DataFrame', bank: str) -> List[Dict[str, Any]]:
-    import pandas as pd
-    import re
+def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
     def clean_amount(val):
         if pd.isna(val) or val is None: return 0.0
         val_str = str(val).strip().lower()
@@ -190,6 +192,7 @@ Raw text from PDF:
     # Try DeepSeek first
     if API_KEYS.get("DEEPSEEK_API_KEY"):
         try:
+            # pyrefly: ignore [missing-import]
             from openai import OpenAI
             client = OpenAI(api_key=API_KEYS["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com")
             completion = client.chat.completions.create(
@@ -209,6 +212,7 @@ Raw text from PDF:
     # Try Groq second
     if API_KEYS.get("GROQ_API_KEY"):
         try:
+            # pyrefly: ignore [missing-import]
             from groq import Groq
             client = Groq(api_key=API_KEYS["GROQ_API_KEY"])
             completion = client.chat.completions.create(
@@ -228,6 +232,7 @@ Raw text from PDF:
     # Try OpenAI second
     if API_KEYS.get("OPENAI_API_KEY"):
         try:
+            # pyrefly: ignore [missing-import]
             from openai import OpenAI
             client = OpenAI(api_key=API_KEYS["OPENAI_API_KEY"])
             completion = client.chat.completions.create(
@@ -247,6 +252,7 @@ Raw text from PDF:
     # Try Gemini third
     if API_KEYS.get("GEMINI_API_KEY"):
         try:
+            # pyrefly: ignore [missing-import]
             from google import genai
             client = genai.Client(api_key=API_KEYS["GEMINI_API_KEY"])
             result = client.models.generate_content(
@@ -274,8 +280,8 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
     if not file.filename.lower().endswith(allowed_exts):
         raise HTTPException(status_code=400, detail="Only PDF, CSV, and Excel statements are supported.")
 
+    # pyrefly: ignore [missing-import]
     import pdfplumber
-    import pandas as pd
     
     ext = os.path.splitext(file.filename)[1].lower()
     

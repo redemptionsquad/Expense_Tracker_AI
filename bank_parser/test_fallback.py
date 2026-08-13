@@ -1,7 +1,11 @@
 import sys
 import os
+# pyrefly: ignore [missing-import]
 from dotenv import load_dotenv
-load_dotenv(dotenv_path="/Users/cmi_10139/Desktop/sasi/expense-analyzer/backend/.env")
+
+backend_env = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend", ".env"))
+load_dotenv(dotenv_path=backend_env)
+load_dotenv()
 
 API_KEYS = {
     "OPENAI_API_KEY": os.getenv("OPENAI_API_KEY"),
