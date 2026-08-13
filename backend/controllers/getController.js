@@ -9,7 +9,7 @@ export const getTransactions = async (req, res) => {
       .toArray();
     res.json(transactions);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch transactions' });
+    res.status(500).json({ code: 500, error: 'Failed to fetch transactions' });
   }
 };
 
@@ -54,7 +54,8 @@ export const getDashboardData = async (req, res) => {
         expense: monthlyDataMap[name].expense
       }));
 
-    res.json({
+    res.status(200).json({
+      code: 200,
       totalIncome,
       totalExpense,
       categoryData,
@@ -62,6 +63,6 @@ export const getDashboardData = async (req, res) => {
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ error: 'Failed to load dashboard data' });
+    res.status(500).json({ code: 500, error: 'Failed to load dashboard data' });
   }
 };

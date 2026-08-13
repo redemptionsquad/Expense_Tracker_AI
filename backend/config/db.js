@@ -4,7 +4,7 @@ let db;
 
 const connectDB = async () => {
   try {
-    const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://localhost:27017');
+    const client = new MongoClient(process.env.MONGODB_URI);
     await client.connect();
     
     // Set the specific database

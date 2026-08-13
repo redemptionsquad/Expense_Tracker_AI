@@ -24,13 +24,13 @@ export const updateCategory = async (req, res) => {
     const transaction = result.value || result;
 
     if (!transaction) {
-      return res.status(404).json({ error: 'Transaction not found' });
+      return res.status(404).json({ code: 404, error: 'Transaction not found' });
     }
 
     saveCategoryCorrection(transaction.description, category);
     
-    res.json(transaction);
+    res.status(200).json({ code: 200, ...transaction });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to update category' });
+    res.status(500).json({ code: 500, error: 'Failed to update category' });
   }
 };

@@ -19,7 +19,7 @@ export const registerUser = async (req, res) => {
     const usersCollection = User.getCollection();
     const userExists = await usersCollection.findOne({ email });
     if (userExists) {
-      return res.status(400).json({ error: 'User already exists' });
+      return res.status(400).json({ code: 400, error: 'User already exists' });
     }
 
     // Hash password manually since we removed Mongoose hooks
@@ -46,16 +46,17 @@ export const registerUser = async (req, res) => {
         maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
       });
       res.status(201).json({
+        code: 201,
         _id: result.insertedId,
         name: newUser.name,
         email: newUser.email,
         token, // Added for mobile apps
       });
     } else {
-      res.status(400).send({ error: 'Invalid user data' });
+      res.status(400).send({ code: 400, error: 'Invalid user data' });
     }
   } catch (error) {
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ code: 500, error: 'Server error' });
   }
 };
 
@@ -79,17 +80,18 @@ export const loginUser = async (req, res) => {
         sameSite: 'strict',
         maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
       });
-      res.json({
+      res.status(200).json({
+        code: 200,
         _id: user._id,
         name: user.name,
         email: user.email,
         token, // Added for mobile apps
       });
     } else {
-      res.status(401).json({ error: 'Invalid credentials' });
+      res.status(401).json({ code: 401, error: 'Invalid credentials' });
     }
   } catch (error) {
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ code: 500, error: 'Server error' });
   }
 };
 
@@ -98,9 +100,9 @@ export const loginUser = async (req, res) => {
 // @access  Private
 export const getMe = async (req, res) => {
   try {
-    res.status(200).json(req.user);
+    res.status(200).json({ code: 200, ...req.user });
   } catch (error) {
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ code: 500, error: 'Server error' });
   }
 };
 
@@ -112,5 +114,5 @@ export const logoutUser = async (req, res) => {
     httpOnly: true,
     expires: new Date(0)
   });
-  res.status(200).json({ message: 'Logged out successfully' });
+  res.status(200).json({ code: 200, message: 'Logged out successfully' });
 };

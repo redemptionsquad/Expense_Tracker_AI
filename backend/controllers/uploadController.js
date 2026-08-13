@@ -6,7 +6,7 @@ import Transaction from '../models/Transaction.js';
 export const uploadStatement = async (req, res) => {
   console.log("uploading file",req.file)
   if (!req.file) {
-    return res.status(400).json({ error: 'No file uploaded' });
+    return res.status(400).json({ code: 400, error: 'No file uploaded' });
   }
 
   const results = [];
@@ -43,12 +43,12 @@ export const uploadStatement = async (req, res) => {
       });
 
       if (response.status === 401) {
-        return res.status(401).json({ error: 'Password required or incorrect.' });
+        return res.status(401).json({ code: 401, error: 'Password required or incorrect.' });
       }
 
       if (!response.ok) {
         const errorText = await response.text();
-        return res.status(500).json({ error: 'FastAPI microservice failed to parse statement', details: errorText });
+        return res.status(500).json({ code: 500, error: 'FastAPI microservice failed to parse statement', details: errorText });
       }
 
       const parseResult = await response.json();
@@ -76,6 +76,7 @@ export const uploadStatement = async (req, res) => {
 
       // Return confirmation message and the parsed data
       return res.status(200).json({ 
+        code: 200,
         message: `Successfully parsed ${finalResults.length} transactions from ${bank}.`,
         bank,
         transactions: finalResults,
@@ -84,12 +85,12 @@ export const uploadStatement = async (req, res) => {
       });
     } catch (error) {
       console.error(error);
-      return res.status(500).json({ error: 'Failed to parse statement via microservice', details: error.message });
+      return res.status(500).json({ code: 500, error: 'Failed to parse statement via microservice', details: error.message });
     }
   } else {
     // Unsupported file type
     fs.unlinkSync(req.file.path);
-    return res.status(400).json({ error: 'Unsupported file type. Please upload a PDF, CSV, or Excel file.' });
+    return res.status(400).json({ code: 400, error: 'Unsupported file type. Please upload a PDF, CSV, or Excel file.' });
   }
 };
 

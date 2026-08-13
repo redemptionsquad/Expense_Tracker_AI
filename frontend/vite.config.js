@@ -7,10 +7,10 @@ export default defineConfig({
   server: {
     port: 3000,
     host: true,
-    allowedHosts: ['geneva-superingenious-rosana.ngrok-free.dev', 'localhost'],
+    allowedHosts: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:5000',
+        target: 'http://localhost:8000',
         changeOrigin: true,
       },
     },
