@@ -3,6 +3,7 @@ import tempfile
 import json
 import re
 from typing import List, Dict, Any, Optional
+from datetime import datetime
 # pyrefly: ignore [missing-import]
 import pandas as pd
 # pyrefly: ignore [missing-import]
@@ -94,6 +95,15 @@ def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
     if header_idx == -1:
         return []
         
+    def normalize_tabular_date(val: str) -> str:
+        s = re.sub(r"\s+", " ", val.strip())
+        for fmt in ("%d-%m-%Y", "%d/%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y/%m/%d", "%d-%m-%y", "%d/%m/%y", "%d %b %Y", "%d-%b-%Y"):
+            try:
+                return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return s
+
     transactions = []
     for row in all_rows[header_idx+1:]:
         if len(row) <= max(date_idx, desc_idx):
@@ -110,10 +120,14 @@ def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
         amount = 0.0
         if amount_idx != -1 and amount_idx < len(row):
             amount = clean_amount(row[amount_idx])
-        elif debit_idx != -1 and debit_idx < len(row) and str(row[debit_idx]).lower() != 'nan':
-            amount = -abs(clean_amount(row[debit_idx]))
-        elif credit_idx != -1 and credit_idx < len(row) and str(row[credit_idx]).lower() != 'nan':
-            amount = abs(clean_amount(row[credit_idx]))
+
+        if amount == 0.0:
+            debit_val = clean_amount(row[debit_idx]) if (debit_idx != -1 and debit_idx < len(row)) else 0.0
+            credit_val = clean_amount(row[credit_idx]) if (credit_idx != -1 and credit_idx < len(row)) else 0.0
+            if debit_val != 0.0:
+                amount = -abs(debit_val)
+            elif credit_val != 0.0:
+                amount = abs(credit_val)
             
         bal = 0.0
         if balance_idx != -1 and balance_idx < len(row):
@@ -123,7 +137,7 @@ def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
             continue
             
         transactions.append({
-            "date": date,
+            "date": normalize_tabular_date(date),
             "description": desc,
             "amount": amount,
             "type": "debit" if amount < 0 else "credit",
@@ -167,6 +181,90 @@ def parse_maybe_truncated_json_array(res_text: str) -> List[Dict[str, Any]]:
             continue
             
     return transactions
+
+def parse_pdf_generic_fallback(raw_text: str, bank: str) -> List[Dict[str, Any]]:
+    """
+    Non-AI fallback: extracts transactions from raw PDF text lines when
+    bank-specific parsers and AI endpoints are unavailable.
+    """
+    date_formats = [
+        "%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d", "%Y/%m/%d",
+        "%d/%m/%y", "%d-%m-%y", "%d %b %Y", "%d-%b-%Y",
+        "%d %b %y", "%d-%b-%y", "%d %B %Y"
+    ]
+
+    def normalize_date(date_str: str) -> str:
+        s = re.sub(r"\s+", " ", date_str.strip())
+        for fmt in date_formats:
+            try:
+                return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return s
+
+    date_prefix_re = re.compile(
+        r"^\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[\s-][A-Za-z]{3,9}[\s-]\d{2,4})\s+(.+)$"
+    )
+    amount_re = re.compile(r"(?:₹|Rs\.?|INR)?\s*([+-]?\d[\d,]*\.\d{1,2})\s*(Cr|Dr|CR|DR)?")
+    credit_hint_re = re.compile(r"\b(cr|credit|deposit|salary|refund|cashback|received|interest)\b", re.IGNORECASE)
+
+    transactions: List[Dict[str, Any]] = []
+    for raw_line in raw_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        m = date_prefix_re.match(line)
+        if not m:
+            continue
+
+        raw_date, rest = m.group(1), m.group(2)
+        if any(skip in rest.lower() for skip in ("opening balance", "closing balance", "brought forward", "carried forward")):
+            continue
+
+        amt_matches = list(amount_re.finditer(rest))
+        if not amt_matches:
+            continue
+
+        # If 2+ amounts appear, the last is usually running balance and second-to-last is txn amount.
+        if len(amt_matches) >= 2:
+            txn_match = amt_matches[-2]
+            bal_match = amt_matches[-1]
+            bal_val = float(bal_match.group(1).replace(",", ""))
+        else:
+            txn_match = amt_matches[-1]
+            bal_val = 0.0
+
+        raw_amt = float(txn_match.group(1).replace(",", ""))
+        if raw_amt == 0.0:
+            continue
+
+        drcr = (txn_match.group(2) or "").lower()
+        desc = rest[:txn_match.start()].strip(" -|:\t")
+        if not desc:
+            desc = rest.strip()
+
+        if drcr == "cr" or (raw_amt > 0 and "+" in txn_match.group(0)):
+            signed_amt = abs(raw_amt)
+        elif drcr == "dr" or raw_amt < 0:
+            signed_amt = -abs(raw_amt)
+        elif credit_hint_re.search(rest):
+            signed_amt = abs(raw_amt)
+        else:
+            signed_amt = -abs(raw_amt)
+
+        transactions.append({
+            "date": normalize_date(raw_date),
+            "description": desc,
+            "amount": signed_amt,
+            "type": "credit" if signed_amt > 0 else "debit",
+            "balance": bal_val,
+            "reference": "",
+            "bank": bank,
+        })
+
+    return transactions
+
 
 def parse_pdf_via_ai(text: str, bank: str) -> List[Dict[str, Any]]:
     """
@@ -413,27 +511,38 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
         # 3. AI Fallback: Use AI if bank is unsupported, or if confidence score is still below 80
         if (bank == "UNSUPPORTED" or confidence_score < 80) and is_pdf:
             print(f"Proceeding with AI Fallback. Reason: Bank={bank}, Confidence={confidence_score}%")
-            ai_txs = parse_pdf_via_ai(raw_text, bank)
-            
-            # Format and normalize AI transactions
-            transactions = []
-            for tx in ai_txs:
-                # Classify type
-                amt = float(tx.get("amount", 0.0))
-                tx_type = tx.get("type", "debit" if amt < 0 else "credit")
-                
-                transactions.append({
-                    "date": tx.get("date", ""),
-                    "description": tx.get("description", "Unknown"),
-                    "amount": amt,
-                    "type": tx_type,
-                    "balance": float(tx.get("balance", 0.0)),
-                    "reference": tx.get("reference", ""),
-                    "bank": bank
-                })
-                
-            confidence_score = 90.0  # High confidence assigned to parsed LLM structure
-            parser_used = "ai_fallback"
+            try:
+                ai_txs = parse_pdf_via_ai(raw_text, bank)
+
+                # Format and normalize AI transactions
+                transactions = []
+                for tx in ai_txs:
+                    amt = float(tx.get("amount", 0.0))
+                    tx_type = tx.get("type", "debit" if amt < 0 else "credit")
+
+                    transactions.append({
+                        "date": tx.get("date", ""),
+                        "description": tx.get("description", "Unknown"),
+                        "amount": amt,
+                        "type": tx_type,
+                        "balance": float(tx.get("balance", 0.0)),
+                        "reference": tx.get("reference", ""),
+                        "bank": bank
+                    })
+
+                confidence_score = 90.0  # High confidence assigned to parsed LLM structure
+                parser_used = "ai_fallback"
+            except Exception as ai_err:
+                print(f"AI fallback unavailable ({ai_err}). Falling back to local parser and rule-based categorizer.")
+                if not transactions:
+                    transactions = parse_pdf_generic_fallback(raw_text, bank)
+                    if transactions:
+                        confidence_score = 60.0
+                        parser_used = "local_fallback"
+                if not transactions:
+                    if isinstance(ai_err, HTTPException):
+                        raise ai_err
+                    raise HTTPException(status_code=500, detail=f"Failed to parse PDF: {ai_err}")
 
         # Apply rule-based & AI-based categorization in batch
         final_transactions = []

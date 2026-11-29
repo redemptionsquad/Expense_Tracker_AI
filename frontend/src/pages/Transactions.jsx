@@ -103,6 +103,24 @@ const Transactions = () => {
         </div>
       </div>
 
+      {/* Review Prompt Banner for uncategorized transactions */}
+      {reviewCount > 0 && !needsReviewOnly && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-amber-200">
+            <AlertTriangle size={16} className="text-amber-400 shrink-0" />
+            <span>
+              <strong>{reviewCount}</strong> {reviewCount === 1 ? 'transaction' : 'transactions'} did not match any category bucket. Please select a category for {reviewCount === 1 ? 'it' : 'them'} below.
+            </span>
+          </div>
+          <button
+            onClick={() => setNeedsReviewOnly(true)}
+            className="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold border border-amber-500/40 transition-colors shrink-0 cursor-pointer"
+          >
+            Review Now
+          </button>
+        </div>
+      )}
+
       {/* Control Bar: Search & Filters */}
       <div className="card-obsidian p-4 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -224,7 +242,7 @@ const Transactions = () => {
                         {t.amount >= 0 ? (
                           <span className="text-emerald-400">+₹{Math.abs(t.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                         ) : (
-                          <span className="text-slate-200">-₹{Math.abs(t.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                          <span className="text-rose-400">-₹{Math.abs(t.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
                         )}
                       </td>
 

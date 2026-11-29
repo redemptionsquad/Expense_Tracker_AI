@@ -1,8 +1,6 @@
 import { z } from 'zod';
 
 export const validate = (schema) => (req, res, next) => {
-  console.log("schema",schema)
-  
   try {
     schema.parse({
       body: req.body,

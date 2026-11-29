@@ -1116,5 +1116,19 @@
   "upi-xxxxxxxx8806-ipos0000dop-10898821545 hdfcbanklimited *closingbalanceincludesfundsearmarkedforholdandunclearedfunds contentsofthisstatementwillbeconsideredcorrectifnoerrorisreportedwithin30daysofreceiptofstatement.theaddressonthisstatementisthatonrecordwiththebankasatthedayofrequesting thisstatement. stateaccountbranchgstn:33aaach2702h1z7 registeredofficeaddress:hdfcbankhouse,senapatibapatmarg,lowerparel,mumbai400013": "Others",
   "upi-xxxxxxxx8806-ipos0000dop-10898826732 0-upi": "Others",
   "upi-xxxxxxxx8806-ipos0000dop-10898832649 0-upi": "Others",
-  "upi-xxxxxxxx8806-ipos0000dop-10898912669 5-upi openingbalance drcount crcount debits credits closingbal 15,088.60 849 169 290,857.57 276,344.59 575.62 generatedon: 12-aug-202511:35 generatedby:258314515 requestingbranchcode:net thisisacomputergeneratedstatementanddoes notrequiresignature. hdfcbanklimited *closingbalanceincludesfundsearmarkedforholdandunclearedfunds contentsofthisstatementwillbeconsideredcorrectifnoerrorisreportedwithin30daysofreceiptofstatement.theaddressonthisstatementisthatonrecordwiththebankasatthedayofrequesting thisstatement. stateaccountbranchgstn:33aaach2702h1z7 registeredofficeaddress:hdfcbankhouse,senapatibapatmarg,lowerparel,mumbai400013": "Others"
+  "upi-xxxxxxxx8806-ipos0000dop-10898912669 5-upi openingbalance drcount crcount debits credits closingbal 15,088.60 849 169 290,857.57 276,344.59 575.62 generatedon: 12-aug-202511:35 generatedby:258314515 requestingbranchcode:net thisisacomputergeneratedstatementanddoes notrequiresignature. hdfcbanklimited *closingbalanceincludesfundsearmarkedforholdandunclearedfunds contentsofthisstatementwillbeconsideredcorrectifnoerrorisreportedwithin30daysofreceiptofstatement.theaddressonthisstatementisthatonrecordwiththebankasatthedayofrequesting thisstatement. stateaccountbranchgstn:33aaach2702h1z7 registeredofficeaddress:hdfcbankhouse,senapatibapatmarg,lowerparel,mumbai400013": "Others",
+  "ach-cr-payment for pf advan-nach-cmp0000000155656": "Loans",
+  "sb:923010024821154:int.pd:01-07-2026 to 30-09-2026": "Education",
+  "upi p2a jayasurya b so baska (tamilnad mercantile)": "Rent/Housing",
+  "upi p2a mr shiva jaywant v (city union bank ltd)": "Travel",
+  "upi p2a nirmala v (tiruth, karur vysa bank)": "Miscellaneous",
+  "upi p2m pearltri foods pvt l (pay to, yesbank_yespay)": "Food & Dining",
+  "upi p2a mr ajithkumar m (indian bank)": "Taxes",
+  "upi p2m ashok nagar - hi prot (chicke, yes bank limited)": "Food & Dining",
+  "upi p2m kannan d (grocer, yes bank limited)": "Groceries",
+  "upi p2m cumta (yesbank_yespay)": "Shopping",
+  "upi p2m afjaal (yes bank limited)": "Shopping",
+  "upi p2m metropolitan transpor (sbi payment services)": "Transport",
+  "upi p2a r siva rama krishnan (idfc first bank ltd)": "Gas",
+  "upi p2a chikile anand vara pr (paymen, union bank of india)": "Transfers/Income"
 }

@@ -197,15 +197,15 @@ const Dashboard = () => {
                       cy="50%"
                       innerRadius={65}
                       outerRadius={95}
-                      paddingAngle={4}
+                      paddingAngle={1}
                       dataKey="value"
                     >
                       {categoryData.map((entry, index) => (
                         <Cell 
                           key={`cell-${index}`} 
                           fill={COLORS[index % COLORS.length]} 
-                          stroke="rgba(17, 23, 38, 0.8)"
-                          strokeWidth={2}
+                          stroke="none"
+                          strokeWidth={0}
                         />
                       ))}
                     </Pie>

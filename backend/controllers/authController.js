@@ -9,7 +9,7 @@ const generateToken = (id) => {
 };
 
 // @desc    Register new user
-// @route   POST /api/auth/register
+// @route   POST //register
 // @access  Public
 export const registerUser = async (req, res) => {
   try {
@@ -33,14 +33,14 @@ export const registerUser = async (req, res) => {
       createdAt: new Date(),
       updatedAt: new Date()
     };
-    
+
     const result = await usersCollection.insertOne(newUser);
 
     if (result.insertedId) {
       const token = generateToken(result.insertedId.toString());
       // console.log(token,"token")
       res.cookie('jwt', token, {
-        httpOnly:false,
+        httpOnly: false,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'strict',
         maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
@@ -61,9 +61,10 @@ export const registerUser = async (req, res) => {
 };
 
 // @desc    Authenticate a user
-// @route   POST /api/auth/login
+// @route   POST //login
 // @access  Public
 export const loginUser = async (req, res) => {
+  // console.log("login successfully")
   try {
     const { email, password } = req.body;
 
@@ -96,7 +97,7 @@ export const loginUser = async (req, res) => {
 };
 
 // @desc    Get user data
-// @route   GET /api/auth/me
+// @route   GET //me
 // @access  Private
 export const getMe = async (req, res) => {
   try {
@@ -107,7 +108,7 @@ export const getMe = async (req, res) => {
 };
 
 // @desc    Logout user / clear cookie
-// @route   POST /api/auth/logout
+// @route   POST //logout
 // @access  Public
 export const logoutUser = async (req, res) => {
   res.cookie('jwt', '', {

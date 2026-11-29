@@ -26,7 +26,7 @@ export const AuthProvider = ({ children }) => {
     const fetchUser = async () => {
       try {
         // Verify cookie and fetch user details
-        const data = await customFetch('/api/auth/me', { signal: controller.signal });
+        const data = await customFetch('http://localhost:8000/api/auth/me', { signal: controller.signal });
         setUser(data);
       } catch (error) {
         if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
@@ -44,7 +44,7 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (email, password) => {
-    const data = await customFetch('/api/auth/login', {
+    const data = await customFetch('http://localhost:8000/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password }),
@@ -53,7 +53,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const register = async (name, email, password) => {
-    const data = await customFetch('/api/auth/register', {
+    const data = await customFetch('http://localhost:8000/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, email, password }),
@@ -63,7 +63,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = async () => {
     try {
-      await customFetch('/api/auth/logout', { method: 'POST' });
+      await customFetch('http://localhost:8000/api/auth/logout', { method: 'POST' });
     } catch (err) {
       console.error(err);
     }
