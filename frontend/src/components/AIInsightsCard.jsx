@@ -1,7 +1,6 @@
-import React from 'react';
-import { Sparkles, TrendingUp, AlertTriangle, CheckCircle2, Building2, Lightbulb, ShieldAlert } from 'lucide-react';
+import { Sparkles, AlertTriangle, CheckCircle2, Building2, Lightbulb, ShieldAlert } from 'lucide-react';
 
-const AIInsightsCard = ({ insights = [], topMerchant, highestCategory, totalExpense }) => {
+const AIInsightsCard = ({ insights = [], topMerchant, highestCategory }) => {
   return (
     <div className="card-obsidian bg-gradient-to-br from-slate-900 via-[#101728] to-slate-900 border border-teal-500/25 relative overflow-hidden">
       {/* Decorative background glow */}

@@ -1,12 +1,2 @@
-cleapythonfastapi
-uvicorn
-pdfplumber
-pandas
-regex
-python-multipart
-openai
-groq
-google-genai
-python-dotenv
-pydantic
-openpyxlpip
+# Canonical parser dependencies live next to the service.
+-r bank_parser/requirements.txt

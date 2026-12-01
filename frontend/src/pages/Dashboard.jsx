@@ -1,4 +1,4 @@
-import React from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useOutletContext, Link } from 'react-router-dom';
 import { getDashboardData } from '../api';
@@ -46,10 +46,12 @@ const Dashboard = () => {
   const outletContext = useOutletContext();
   const openUploadModal = outletContext?.openUploadModal;
 
-  const { data = { totalIncome: 0, totalExpense: 0, categoryData: [], monthlyData: [] }, isLoading } = useQuery({
+  const { data = { totalIncome: 0, totalExpense: 0, categoryData: [], monthlyData: [], dailyData: {} }, isLoading } = useQuery({
     queryKey: ['dashboard'],
     queryFn: getDashboardData
   });
+
+  const [selectedPeriod, setSelectedPeriod] = useState('');
 
   if (isLoading) {
     return (
@@ -60,9 +62,24 @@ const Dashboard = () => {
     );
   }
 
-  const { totalIncome, totalExpense, categoryData, monthlyData } = data;
+  const totalIncome = Number(data.totalIncome) || 0;
+  const totalExpense = Number(data.totalExpense) || 0;
+  const categoryData = Array.isArray(data.categoryData) ? data.categoryData : [];
+  const monthlyData = Array.isArray(data.monthlyData) ? data.monthlyData : [];
+  const dailyData = data.dailyData && typeof data.dailyData === 'object' ? data.dailyData : {};
   const balance = totalIncome - totalExpense;
   const savingsRate = totalIncome > 0 ? Math.max(0, Math.round((balance / totalIncome) * 100)) : 0;
+
+  const latestMonth = monthlyData.length > 0 ? monthlyData[monthlyData.length - 1].name : '';
+  const years = [...new Set(monthlyData.map(m => m.year))].sort((a, b) => a - b);
+  const isMonthOption = value => monthlyData.some(m => m.name === value);
+  const isYearOption = value => value.startsWith('year:') && years.includes(Number(value.slice(5)));
+  const activePeriod = (isMonthOption(selectedPeriod) || isYearOption(selectedPeriod)) ? selectedPeriod : latestMonth;
+  const isYearView = activePeriod.startsWith('year:');
+  const activeYear = isYearView ? Number(activePeriod.slice(5)) : null;
+  const chartData = isYearView
+    ? monthlyData.filter(m => m.year === activeYear)
+    : (dailyData[activePeriod] || []);
 
   return (
     <div className="space-y-6">
@@ -238,27 +255,57 @@ const Dashboard = () => {
             <div className="h-64 flex flex-col items-center justify-center text-center p-6 text-[var(--text-muted)]">
               <Receipt size={36} className="text-slate-600 mb-2" />
               <p className="text-sm font-semibold text-slate-300">No expense records found</p>
-              <p className="text-xs mt-1">Upload a CSV or PDF statement to generate analytics</p>
+              <p className="text-xs mt-1">Upload a CSV, PDF, or Excel statement to generate analytics</p>
+              {openUploadModal && (
+                <button onClick={openUploadModal} className="btn-emerald text-xs py-2 px-4 mt-4">
+                  <Upload size={14} />
+                  Upload Statement
+                </button>
+              )}
             </div>
           )}
         </div>
 
         {/* Monthly Cash Flow Overview */}
         <div className="lg:col-span-6 card-obsidian flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <h3 className="text-base font-bold text-white">Monthly Overview</h3>
-              <p className="text-xs text-[var(--text-muted)]">Expense distribution over time</p>
+              <p className="text-xs text-[var(--text-muted)]">
+                {isYearView
+                  ? `Monthly expense distribution for ${activeYear}`
+                  : 'Daily expense distribution for the selected month'}
+              </p>
             </div>
-            <span className="text-[11px] font-semibold text-teal-400 px-2.5 py-1 rounded-full bg-teal-500/10 border border-teal-500/20">
-              Monthly Trend
-            </span>
+            {monthlyData.length > 0 && (
+              <select
+                value={activePeriod}
+                onChange={(e) => setSelectedPeriod(e.target.value)}
+                aria-label="Select month or year"
+                className="py-1.5 px-3 bg-teal-500/10 border border-teal-500/20 rounded-full text-[11px] font-semibold text-teal-300 outline-none focus:border-teal-400 cursor-pointer"
+              >
+                <optgroup label="Months">
+                  {monthlyData.map(month => (
+                    <option key={month.name} value={month.name} className="bg-slate-900 text-white">
+                      {month.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Years">
+                  {years.map(year => (
+                    <option key={`year-${year}`} value={`year:${year}`} className="bg-slate-900 text-white">
+                      Yearly Overview ({year})
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            )}
           </div>
 
-          {monthlyData.length > 0 ? (
+          {chartData.length > 0 ? (
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.05)" vertical={false} />
                   <XAxis 
                     dataKey="name" 
@@ -266,6 +313,8 @@ const Dashboard = () => {
                     fontSize={11} 
                     tickLine={false} 
                     axisLine={false}
+                    interval={isYearView ? 0 : 2}
+                    tickFormatter={(val) => val.split(' ')[0]}
                   />
                   <YAxis 
                     stroke="var(--text-subtle)" 
@@ -288,8 +337,20 @@ const Dashboard = () => {
           ) : (
             <div className="h-64 flex flex-col items-center justify-center text-center p-6 text-[var(--text-muted)]">
               <TrendingUp size={36} className="text-slate-600 mb-2" />
-              <p className="text-sm font-semibold text-slate-300">No monthly trends recorded</p>
-              <p className="text-xs mt-1">Upload statements to generate monthly cash flow bars</p>
+              <p className="text-sm font-semibold text-slate-300">
+                {isYearView ? 'No monthly trends recorded' : 'No daily trends recorded'}
+              </p>
+              <p className="text-xs mt-1">
+                {isYearView
+                  ? 'Upload statements to generate monthly cash flow bars'
+                  : 'Upload statements to generate daily cash flow bars'}
+              </p>
+              {openUploadModal && (
+                <button onClick={openUploadModal} className="btn-emerald text-xs py-2 px-4 mt-4">
+                  <Upload size={14} />
+                  Upload Statement
+                </button>
+              )}
             </div>
           )}
         </div>

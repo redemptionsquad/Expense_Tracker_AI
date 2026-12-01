@@ -1,39 +1,32 @@
-import React, { createContext, useState, useEffect } from 'react';
-
-export const AuthContext = createContext();
-
-const customFetch = async (url, options = {}) => {
-  options.credentials = 'include';
-  const response = await fetch(url, options);
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    const error = new Error(errorData.message || errorData.error || errorData.details || 'API Error');
-    error.response = { status: response.status, data: errorData };
-    throw error;
-  }
-  // Some endpoints like logout might return 200 OK without JSON body
-  return response.text().then(text => text ? JSON.parse(text) : {});
-};
+import { useState, useEffect } from 'react';
+import {
+  getCurrentUser,
+  loginUser,
+  registerUser,
+  logoutUser,
+} from '../api';
+import { AuthContext } from './auth-context';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Initialize Auth state from cookie on initial load
+  // Initialize auth state from the httpOnly cookie on first load.
   useEffect(() => {
     const controller = new AbortController();
 
     const fetchUser = async () => {
       try {
-        // Verify cookie and fetch user details
-        const data = await customFetch('http://localhost:8000/api/auth/me', { signal: controller.signal });
+        const data = await getCurrentUser({ signal: controller.signal });
         setUser(data);
       } catch (error) {
         if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
-          console.error("Not authenticated");
+          // A 401 here just means there is no active session.
+          setUser(null);
         }
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     };
 
     fetchUser();
@@ -44,30 +37,25 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const login = async (email, password) => {
-    const data = await customFetch('http://localhost:8000/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
+    const data = await loginUser(email, password);
     setUser(data);
+    return data;
   };
 
   const register = async (name, email, password) => {
-    const data = await customFetch('http://localhost:8000/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password }),
-    });
+    const data = await registerUser(name, email, password);
     setUser(data);
+    return data;
   };
 
   const logout = async () => {
     try {
-      await customFetch('http://localhost:8000/api/auth/logout', { method: 'POST' });
-    } catch (err) {
-      console.error(err);
+      await logoutUser();
+    } catch (error) {
+      console.error('Logout request failed:', error.message);
+    } finally {
+      setUser(null);
     }
-    setUser(null);
   };
 
   return (

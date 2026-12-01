@@ -1,0 +1,28 @@
+// Keep this list in sync with backend/constants/categories.js and
+// bank_parser/categorizer.py. The backend rejects any category outside it.
+export const CATEGORIES = [
+  'Food & Dining',
+  'Groceries',
+  'Transport',
+  'Fuel',
+  'Utilities',
+  'Recharges',
+  'Gas',
+  'Transfers/Income',
+  'Bank Charges',
+  'Shopping',
+  'Entertainment',
+  'Medical Expenses',
+  'Education',
+  'Rent/Housing',
+  'Investments',
+  'Insurance',
+  'Personal Care',
+  'Cash Withdrawal',
+  'Donations',
+  'Taxes',
+  'Loans',
+  'Travel',
+  'Pets',
+  'Others',
+];

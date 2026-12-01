@@ -1,13 +1,37 @@
 # pyrefly: ignore [missing-import]
 import pandas as pd
+import os
 import re
-from typing import List, Dict, Any
+import time
+from typing import List, Dict, Any, Optional
 # pyrefly: ignore [missing-import]
 from openai import OpenAI
 # pyrefly: ignore [missing-import]
 from groq import Groq
 # pyrefly: ignore [missing-import]
 from google import genai
+# pyrefly: ignore [missing-import]
+from google.genai import types as genai_types
+
+AI_INSIGHTS_TIMEOUT_SECONDS = int(os.getenv("AI_INSIGHTS_TIMEOUT_SECONDS", "8"))
+AI_INSIGHTS_MAX_TOTAL_SECONDS = int(os.getenv("AI_INSIGHTS_MAX_TOTAL_SECONDS", "15"))
+AI_INSIGHTS_ENABLED = os.getenv("ENABLE_AI_INSIGHTS", "true").strip().lower() not in (
+    "0", "false", "no", "off"
+)
+
+# Providers that cannot work (bad key, no credits, missing model) are skipped
+# after the first failure instead of adding their timeout to every upload.
+_DISABLED_INSIGHT_PROVIDERS = set()
+
+
+def _error_status_code(error: Exception) -> Optional[int]:
+    for attribute in ("status_code", "status", "code"):
+        value = getattr(error, attribute, None)
+        if isinstance(value, int):
+            return value
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    return status if isinstance(status, int) else None
 
 def extract_merchant(desc: str) -> str:
     """
@@ -139,55 +163,93 @@ Data:
 Return ONLY the bulleted list. Do not include introductory text, salutations, or markdown formatting blocks like ```json.
 """
 
-    # LLM Fallback Chain
+    # LLM Fallback Chain. Rule-based insights below are always available, so
+    # AI is best-effort and time-bounded instead of delaying every upload.
     used_ai = False
-    
-    # 1. Groq
-    if api_keys.get("GROQ_API_KEY"):
-        try:
-            client = Groq(api_key=api_keys["GROQ_API_KEY"])
-            completion = client.chat.completions.create(
-                messages=[{"role": "user", "content": prompt}],
-                model="llama-3.3-70b-versatile",
-                temperature=0.7
-            )
-            response = completion.choices[0].message.content.strip()
-            lines = [line.strip().lstrip('-* ').strip() for line in response.split('\n') if line.strip()]
-            insights = [l for l in lines if l]
-            used_ai = True
-        except Exception as e:
-            print("Groq insights generation failed:", e)
-            
-    # 2. OpenAI
-    if not used_ai and api_keys.get("OPENAI_API_KEY"):
-        try:
-            client = OpenAI(api_key=api_keys["OPENAI_API_KEY"])
-            completion = client.chat.completions.create(
-                messages=[{"role": "user", "content": prompt}],
-                model="gpt-4o-mini",
-                temperature=0.7
-            )
-            response = completion.choices[0].message.content.strip()
-            lines = [line.strip().lstrip('-* ').strip() for line in response.split('\n') if line.strip()]
-            insights = [l for l in lines if l]
-            used_ai = True
-        except Exception as e:
-            print("OpenAI insights generation failed:", e)
+    deadline = time.monotonic() + AI_INSIGHTS_MAX_TOTAL_SECONDS
 
-    # 3. Gemini
-    if not used_ai and api_keys.get("GEMINI_API_KEY"):
-        try:
-            client = genai.Client(api_key=api_keys["GEMINI_API_KEY"])
-            result = client.models.generate_content(
-                model='gemini-2.5-flash',
-                contents=prompt,
-            )
-            response = result.text.strip()
-            lines = [line.strip().lstrip('-* ').strip() for line in response.split('\n') if line.strip()]
-            insights = [l for l in lines if l]
-            used_ai = True
-        except Exception as e:
-            print("Gemini insights generation failed:", e)
+    if AI_INSIGHTS_ENABLED:
+        # 1. Groq
+        if (
+            not used_ai
+            and "GROQ_API_KEY" not in _DISABLED_INSIGHT_PROVIDERS
+            and api_keys.get("GROQ_API_KEY")
+            and time.monotonic() < deadline
+        ):
+            try:
+                client = Groq(
+                    api_key=api_keys["GROQ_API_KEY"],
+                    timeout=AI_INSIGHTS_TIMEOUT_SECONDS,
+                )
+                completion = client.chat.completions.create(
+                    messages=[{"role": "user", "content": prompt}],
+                    model="llama-3.3-70b-versatile",
+                    temperature=0.7,
+                )
+                response = (completion.choices[0].message.content or "").strip()
+                lines = [line.strip().lstrip('-* ').strip() for line in response.split('\n') if line.strip()]
+                insights = [l for l in lines if l]
+                used_ai = bool(insights)
+            except Exception as e:
+                status = _error_status_code(e)
+                if status in (401, 402, 403, 404):
+                    _DISABLED_INSIGHT_PROVIDERS.add("GROQ_API_KEY")
+                print("Groq insights generation failed:", e)
+
+        # 2. OpenAI
+        if (
+            not used_ai
+            and "OPENAI_API_KEY" not in _DISABLED_INSIGHT_PROVIDERS
+            and api_keys.get("OPENAI_API_KEY")
+            and time.monotonic() < deadline
+        ):
+            try:
+                client = OpenAI(
+                    api_key=api_keys["OPENAI_API_KEY"],
+                    timeout=AI_INSIGHTS_TIMEOUT_SECONDS,
+                )
+                completion = client.chat.completions.create(
+                    messages=[{"role": "user", "content": prompt}],
+                    model="gpt-4o-mini",
+                    temperature=0.7,
+                )
+                response = (completion.choices[0].message.content or "").strip()
+                lines = [line.strip().lstrip('-* ').strip() for line in response.split('\n') if line.strip()]
+                insights = [l for l in lines if l]
+                used_ai = bool(insights)
+            except Exception as e:
+                status = _error_status_code(e)
+                if status in (401, 402, 403, 404):
+                    _DISABLED_INSIGHT_PROVIDERS.add("OPENAI_API_KEY")
+                print("OpenAI insights generation failed:", e)
+
+        # 3. Gemini
+        if (
+            not used_ai
+            and "GEMINI_API_KEY" not in _DISABLED_INSIGHT_PROVIDERS
+            and api_keys.get("GEMINI_API_KEY")
+            and time.monotonic() < deadline
+        ):
+            try:
+                client = genai.Client(
+                    api_key=api_keys["GEMINI_API_KEY"],
+                    http_options=genai_types.HttpOptions(
+                        timeout=AI_INSIGHTS_TIMEOUT_SECONDS * 1000
+                    ),
+                )
+                result = client.models.generate_content(
+                    model='gemini-2.5-flash',
+                    contents=prompt,
+                )
+                response = (result.text or "").strip()
+                lines = [line.strip().lstrip('-* ').strip() for line in response.split('\n') if line.strip()]
+                insights = [l for l in lines if l]
+                used_ai = bool(insights)
+            except Exception as e:
+                status = _error_status_code(e)
+                if status in (401, 402, 403, 404):
+                    _DISABLED_INSIGHT_PROVIDERS.add("GEMINI_API_KEY")
+                print("Gemini insights generation failed:", e)
 
     # Fallback to rule-based insights if all AI calls failed or no keys
     if not insights:

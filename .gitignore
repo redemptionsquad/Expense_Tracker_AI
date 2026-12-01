@@ -15,6 +15,13 @@ __pycache__/
 
 # Environment
 .env
+.env.*
+!.env.example
+
+# Uploaded statements and runtime parser caches
+backend/uploads/
+bank_parser/category_cache*.json
+bank_parser/category_cache*.json.tmp
 
 # Build
 build/

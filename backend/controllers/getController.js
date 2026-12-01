@@ -1,6 +1,19 @@
 import { ObjectId } from 'mongodb';
 import Transaction from '../models/Transaction.js';
 
+const MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const incomeExpression = {
+  $sum: { $cond: [{ $gt: ['$amount', 0] }, '$amount', 0] },
+};
+
+const expenseExpression = {
+  $sum: { $cond: [{ $lt: ['$amount', 0] }, { $abs: '$amount' }, 0] },
+};
+
 export const getTransactions = async (req, res) => {
   try {
     const transactions = await Transaction.getCollection()
@@ -9,60 +22,117 @@ export const getTransactions = async (req, res) => {
       .toArray();
     res.json(transactions);
   } catch (error) {
+    console.error('Failed to fetch transactions:', error.message);
     res.status(500).json({ code: 500, error: 'Failed to fetch transactions' });
   }
 };
 
 export const getDashboardData = async (req, res) => {
   try {
-    const transactions = await Transaction.getCollection()
-      .find({ user: new ObjectId(req.user._id) })
+    const user = new ObjectId(req.user._id);
+
+    // One round trip, computed in MongoDB instead of loading every transaction
+    // into Node. The $match is covered by the { user, date } index.
+    const [result] = await Transaction.getCollection()
+      .aggregate([
+        { $match: { user, date: { $type: 'date' } } },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  totalIncome: incomeExpression,
+                  totalExpense: expenseExpression,
+                },
+              },
+            ],
+            categories: [
+              { $match: { amount: { $lt: 0 } } },
+              {
+                $group: {
+                  _id: '$category',
+                  value: { $sum: { $abs: '$amount' } },
+                },
+              },
+              { $match: { value: { $gt: 0 } } },
+              { $sort: { value: -1 } },
+            ],
+            monthly: [
+              {
+                $group: {
+                  _id: { year: { $year: '$date' }, month: { $month: '$date' } },
+                  income: incomeExpression,
+                  expense: expenseExpression,
+                },
+              },
+              { $sort: { '_id.year': 1, '_id.month': 1 } },
+            ],
+            daily: [
+              {
+                $group: {
+                  _id: {
+                    year: { $year: '$date' },
+                    month: { $month: '$date' },
+                    day: { $dayOfMonth: '$date' },
+                  },
+                  income: incomeExpression,
+                  expense: expenseExpression,
+                },
+              },
+            ],
+          },
+        },
+      ])
       .toArray();
-    
-    let totalIncome = 0;
-    let totalExpense = 0;
-    const categoryDataMap = {};
-    const monthlyDataMap = {};
 
-    transactions.forEach(t => {
-      const monthYear = `${t.date.toLocaleString('default', { month: 'short' })} ${t.date.getFullYear()}`;
-      
-      // Initialize maps
-      if (!monthlyDataMap[monthYear]) monthlyDataMap[monthYear] = { income: 0, expense: 0 };
+    const totals = result?.totals?.[0] || { totalIncome: 0, totalExpense: 0 };
 
-      // Determine if income based on sign AND description if sign is positive.
-      if (t.amount > 0) {
-        totalIncome += t.amount;
-        monthlyDataMap[monthYear].income += t.amount;
-      } else {
-        const absAmount = Math.abs(t.amount);
-        totalExpense += absAmount;
-        if (!categoryDataMap[t.category]) categoryDataMap[t.category] = 0;
-        categoryDataMap[t.category] += absAmount;
-        monthlyDataMap[monthYear].expense += absAmount;
-      }
-    });
+    const categoryData = (result?.categories || []).map((row) => ({
+      name: row._id || 'Others',
+      value: row.value,
+    }));
 
-    const categoryData = Object.keys(categoryDataMap)
-      .map(name => ({ name, value: categoryDataMap[name] }))
-      .filter(item => item.value > 0);
+    // Keep `month` zero-based for compatibility with the existing frontend
+    // contract (the old implementation used Date#getMonth()).
+    const monthlyData = (result?.monthly || []).map((row) => ({
+      name: `${MONTH_NAMES[row._id.month - 1]} ${row._id.year}`,
+      year: row._id.year,
+      month: row._id.month - 1,
+      income: row.income,
+      expense: row.expense,
+    }));
 
-    const monthlyData = Object.keys(monthlyDataMap)
-      .map(name => ({
-        name,
-        income: monthlyDataMap[name].income,
-        expense: monthlyDataMap[name].expense
-      }));
+    const dailyLookup = new Map();
+    for (const row of result?.daily || []) {
+      dailyLookup.set(`${row._id.year}-${row._id.month}-${row._id.day}`, row);
+    }
+
+    const dailyData = {};
+    for (const month of monthlyData) {
+      const daysInMonth = new Date(month.year, month.month + 1, 0).getDate();
+      dailyData[month.name] = Array.from({ length: daysInMonth }, (_, index) => {
+        const day = index + 1;
+        const row = dailyLookup.get(`${month.year}-${month.month + 1}-${day}`);
+        return {
+          day,
+          name: `${day} ${month.name}`,
+          income: row?.income || 0,
+          expense: row?.expense || 0,
+        };
+      });
+    }
 
     res.status(200).json({
       code: 200,
-      totalIncome,
-      totalExpense,
+      totalIncome: totals.totalIncome,
+      totalExpense: totals.totalExpense,
       categoryData,
-      monthlyData
+      monthlyData,
+      dailyData,
     });
   } catch (error) {
-    console.error(error);
+    console.error('Failed to load dashboard data:', error.message);
     res.status(500).json({ code: 500, error: 'Failed to load dashboard data' });
   }
 };

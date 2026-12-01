@@ -7,7 +7,7 @@ from datetime import datetime
 # pyrefly: ignore [missing-import]
 import pandas as pd
 # pyrefly: ignore [missing-import]
-from fastapi import FastAPI, UploadFile, File, HTTPException, Form
+from fastapi import FastAPI, UploadFile, File, HTTPException, Form, Header, Depends
 # pyrefly: ignore [missing-import]
 from fastapi.middleware.cors import CORSMiddleware
 # pyrefly: ignore [missing-import]
@@ -16,7 +16,7 @@ from dotenv import load_dotenv
 # Import our components
 from detector import detect_bank
 from models import ParseResponse, Transaction
-from categorizer import categorize_transaction_rules, categorize_transaction_ai, categorize_transactions_batch
+from categorizer import CATEGORIES, categorize_transaction_rules, categorize_transaction_ai, categorize_transactions_batch
 from insights import generate_insights_summary
 
 # Import parsers
@@ -36,14 +36,27 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Enable CORS
+# This service is internal: only the Node backend calls it. Restrict CORS to
+# the backend origin and do not accept browser credentials.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=["http://localhost:8000", "http://127.0.0.1:8000"],
+    allow_credentials=False,
+    allow_methods=["POST"],
+    allow_headers=["Content-Type"],
 )
+
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+
+# Optional shared secret for the internal backend -> parser call. When unset,
+# the parser relies on binding to loopback only.
+PARSER_API_KEY = os.getenv("PARSER_API_KEY")
+
+
+def verify_parser_key(x_parser_key: Optional[str] = Header(default=None, alias="X-Parser-Key")):
+    if PARSER_API_KEY and x_parser_key != PARSER_API_KEY:
+        raise HTTPException(status_code=403, detail="Invalid parser API key.")
+
 
 # API Keys dictionary for LLM calls
 API_KEYS = {
@@ -368,8 +381,17 @@ Raw text from PDF:
     err_details = "; ".join(errors) if errors else "No active API keys found or configured."
     raise HTTPException(status_code=500, detail=f"All AI fallback endpoints failed to parse PDF. Details: {err_details}")
 
-@app.post("/parse", response_model=ParseResponse)
-async def parse_statement(file: UploadFile = File(...), password: Optional[str] = Form(None)):
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/parse", response_model=ParseResponse, dependencies=[Depends(verify_parser_key)])
+def parse_statement(
+    file: UploadFile = File(...),
+    password: Optional[str] = Form(None),
+    category_cache: Optional[str] = Form(None),
+):
     """
     Parses a bank statement PDF, CSV, or Excel file.
     Exposes POST /parse.
@@ -377,6 +399,10 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
     allowed_exts = (".pdf", ".csv", ".xls", ".xlsx")
     if not file.filename.lower().endswith(allowed_exts):
         raise HTTPException(status_code=400, detail="Only PDF, CSV, and Excel statements are supported.")
+
+    upload_size = getattr(file, "size", None)
+    if upload_size is not None and upload_size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="The uploaded statement is too large (15 MB limit).")
 
     # pyrefly: ignore [missing-import]
     import pdfplumber
@@ -386,8 +412,13 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
     # Write to a temporary file
     temp_fd, temp_path = tempfile.mkstemp(suffix=ext)
     try:
+        # This endpoint is deliberately synchronous: FastAPI runs it in a
+        # worker thread, so a slow PDF/LLM parse cannot block other requests.
         with os.fdopen(temp_fd, 'wb') as tmp:
-            tmp.write(await file.read())
+            tmp.write(file.file.read())
+
+        if os.path.getsize(temp_path) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="The uploaded statement is too large (15 MB limit).")
 
         pdf_password = password if password else None
 
@@ -559,7 +590,29 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
             )
             final_transactions.append(tx_obj)
 
-        categorize_transactions_batch(final_transactions, API_KEYS)
+        # The backend sends the current user's corrections as JSON. The
+        # parser must not fall back to the shared on-disk cache for a request
+        # that already carries a user cache (including an intentionally empty
+        # one), otherwise corrections could leak between accounts.
+        user_cache = {}
+        if category_cache is not None:
+            try:
+                parsed_cache = json.loads(category_cache)
+                if isinstance(parsed_cache, dict):
+                    user_cache = {
+                        str(description): str(category)
+                        for description, category in parsed_cache.items()
+                        if description and (category in CATEGORIES or category == 'Others')
+                    }
+            except Exception:
+                print("Ignoring malformed category_cache payload from backend")
+
+        final_transactions, cache_updates = categorize_transactions_batch(
+            final_transactions,
+            API_KEYS,
+            cache=user_cache if category_cache is not None else None,
+            collect_updates=True,
+        )
 
         # Generate summary and conversational insights
         insights_res = generate_insights_summary([t.model_dump() for t in final_transactions], API_KEYS)
@@ -570,7 +623,8 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
             summary=insights_res["summary"],
             insights=insights_res["insights"],
             confidence_score=confidence_score,
-            parser_used=parser_used
+            parser_used=parser_used,
+            category_cache_updates=cache_updates,
         )
         return response
 
@@ -585,4 +639,13 @@ async def parse_statement(file: UploadFile = File(...), password: Optional[str] 
 if __name__ == "__main__":
     # pyrefly: ignore [missing-import]
     import uvicorn
-    uvicorn.run("app:app", host="0.0.0.0", port=8001, reload=True)
+
+    reload_enabled = os.getenv("PARSER_RELOAD", "true").strip().lower() not in (
+        "0", "false", "no", "off"
+    )
+    uvicorn.run(
+        "app:app",
+        host=os.getenv("PARSER_HOST", "127.0.0.1"),
+        port=int(os.getenv("PARSER_PORT", "8001")),
+        reload=reload_enabled,
+    )

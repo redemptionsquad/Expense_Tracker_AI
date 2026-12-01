@@ -1,7 +1,7 @@
-import React, { useState, useContext, useEffect } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
-import { LogIn, Mail, Lock, Sparkles, Eye, EyeOff, ShieldCheck, ArrowRight, TrendingUp } from 'lucide-react';
+import { AuthContext } from '../context/auth-context';
+import { Mail, Lock, Sparkles, Eye, EyeOff, ShieldCheck, ArrowRight, TrendingUp } from 'lucide-react';
 
 const Login = () => {
   const [email, setEmail] = useState('');

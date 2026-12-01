@@ -325,6 +325,84 @@ class BaseBankParser:
         """
         return []
 
+    def infer_statement_order(self, transactions: List[Dict[str, Any]]) -> Optional[str]:
+        """Detect whether rows are oldest-first or newest-first.
+
+        Text fallbacks cannot tell debit from credit from the amount column
+        alone, so they use running-balance deltas. That only works if we know
+        the statement's row order: many Indian bank PDFs are newest-first.
+        """
+        if len(transactions) < 2:
+            return None
+
+        def count_matches(step: int) -> int:
+            matches = 0
+            for i in range(len(transactions)):
+                j = i + step
+                if j < 0 or j >= len(transactions):
+                    continue
+                amount = abs(float(transactions[i].get("amount") or 0.0))
+                balance_i = transactions[i].get("balance")
+                balance_j = transactions[j].get("balance")
+                if amount <= 0 or balance_i is None or balance_j is None:
+                    continue
+                if abs(abs(float(balance_i) - float(balance_j)) - amount) < 0.05:
+                    matches += 1
+            return matches
+
+        # Oldest-first: balance[i] - balance[i-1] == amount[i]
+        forward_matches = count_matches(-1)
+        # Newest-first: balance[i] - balance[i+1] == amount[i]
+        reverse_matches = count_matches(1)
+
+        if reverse_matches > forward_matches:
+            return "reverse"
+        if forward_matches > 0:
+            return "chronological"
+        return None
+
+    def apply_balance_signs(self, transactions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Assign debit/credit signs using balance deltas, respecting row order."""
+        if not transactions:
+            return transactions
+
+        order = self.infer_statement_order(transactions)
+
+        def apply(tx: Dict[str, Any], diff: float) -> None:
+            if abs(diff) < 0.005:
+                return
+            amount = abs(float(tx.get("amount") or 0.0))
+            tx["amount"] = amount if diff > 0 else -amount
+            tx["type"] = "credit" if diff > 0 else "debit"
+
+        if order == "reverse":
+            for i in range(len(transactions) - 1):
+                diff = round(
+                    float(transactions[i].get("balance") or 0.0)
+                    - float(transactions[i + 1].get("balance") or 0.0),
+                    2,
+                )
+                apply(transactions[i], diff)
+        elif order == "chronological":
+            for i in range(1, len(transactions)):
+                diff = round(
+                    float(transactions[i].get("balance") or 0.0)
+                    - float(transactions[i - 1].get("balance") or 0.0),
+                    2,
+                )
+                apply(transactions[i], diff)
+
+        # Keep type and sign consistent. Rows that could not be inferred keep
+        # the parser's default (debit) instead of silently becoming income.
+        for tx in transactions:
+            amount = float(tx.get("amount") or 0.0)
+            if tx.get("type") == "debit" and amount > 0:
+                tx["amount"] = -amount
+            elif tx.get("type") == "credit" and amount < 0:
+                tx["amount"] = abs(amount)
+
+        return transactions
+
     def extract_upi_details(self, description: str) -> Dict[str, str]:
         """
         Attempts to extract UPI specific details like VPA, Merchant Name, and UPI Ref from description.

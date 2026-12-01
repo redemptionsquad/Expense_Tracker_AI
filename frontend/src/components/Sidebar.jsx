@@ -1,7 +1,7 @@
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Receipt, LogOut, X, Sparkles, ShieldCheck, PieChart } from 'lucide-react';
-import { AuthContext } from '../context/AuthContext';
+import { LayoutDashboard, Receipt, LogOut, X, Sparkles, ShieldCheck } from 'lucide-react';
+import { AuthContext } from '../context/auth-context';
 
 const Sidebar = ({ isOpen, onClose }) => {
   const { user, logout } = useContext(AuthContext);

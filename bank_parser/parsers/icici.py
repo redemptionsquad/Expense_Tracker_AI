@@ -100,16 +100,9 @@ class ICICIBankParser(BaseBankParser):
                             if not any(k in l_str.lower() for k in ignore_keywords):
                                 current_tx['description'] += ' ' + l_str
 
-            # Determine credit vs debit sign using balance delta
-            for i in range(len(txs)):
-                if i > 0:
-                    diff = round(txs[i]['balance'] - txs[i-1]['balance'], 2)
-                    if diff > 0:
-                        txs[i]['amount'] = abs(txs[i]['amount'])
-                        txs[i]['type'] = 'credit'
-                    elif diff < 0:
-                        txs[i]['amount'] = -abs(txs[i]['amount'])
-                        txs[i]['type'] = 'debit'
+            # Determine credit vs debit sign using balance delta. The helper
+            # detects newest-first statements instead of assuming oldest-first.
+            txs = self.apply_balance_signs(txs)
         except Exception as e:
             print("ICICI text fallback parser error:", e)
 

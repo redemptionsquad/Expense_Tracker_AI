@@ -1,5 +1,4 @@
-import React from 'react';
-import { RefreshCw, ShieldCheck, Zap, ArrowUpRight, CheckCircle2 } from 'lucide-react';
+import { RefreshCw, ShieldCheck, Zap } from 'lucide-react';
 
 const DEFAULT_RECURRING = [
   { id: '1', name: 'Netflix Premium', amount: 649, category: 'Entertainment', cycle: 'Monthly' },

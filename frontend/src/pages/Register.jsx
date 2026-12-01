@@ -1,7 +1,7 @@
-import React, { useState, useContext, useEffect } from 'react';
+import { useState, useContext, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { AuthContext } from '../context/AuthContext';
-import { UserPlus, Mail, Lock, User, Sparkles, Eye, EyeOff, ShieldCheck, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { AuthContext } from '../context/auth-context';
+import { Mail, Lock, User, Sparkles, Eye, EyeOff, ArrowRight, CheckCircle2 } from 'lucide-react';
 
 const Register = () => {
   const [name, setName] = useState('');

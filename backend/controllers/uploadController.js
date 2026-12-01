@@ -1,98 +1,184 @@
 import fs from 'fs';
 import { ObjectId } from 'mongodb';
-import Transaction from '../models/Transaction.js';
+import CategoryCorrection from '../models/CategoryCorrection.js';
+import { CATEGORY_SET } from '../constants/categories.js';
+import { replaceUserTransactions } from '../utils/replaceTransactions.js';
 
+const ALLOWED_EXTENSIONS = new Set(['pdf', 'csv', 'xls', 'xlsx']);
+const DEFAULT_PARSER_URL = 'http://127.0.0.1:8001/parse';
+const PARSER_TIMEOUT_MS = 120_000;
+
+const toFiniteNumber = (value, fallback) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+};
+
+const buildTransactionDocuments = (transactions, userId, batchId) => {
+  const user = userId instanceof ObjectId ? userId : new ObjectId(userId);
+  const now = new Date();
+
+  return transactions
+    .map((transaction) => {
+      if (!transaction || typeof transaction !== 'object') return null;
+
+      const date = new Date(transaction.date);
+      const description = String(transaction.description || '').trim();
+      const amount = Number(transaction.amount);
+
+      if (!description || Number.isNaN(date.getTime()) || !Number.isFinite(amount) || amount === 0) {
+        return null;
+      }
+
+      const confidence = Math.max(0, Math.min(100, toFiniteNumber(transaction.confidence, 40)));
+      const parsedCategory = typeof transaction.category === 'string'
+        ? transaction.category.trim()
+        : '';
+      const category = CATEGORY_SET.has(parsedCategory) ? parsedCategory : 'Others';
+
+      return {
+        user,
+        date,
+        description,
+        amount,
+        category,
+        confidence,
+        needsReview: typeof transaction.needsReview === 'boolean'
+          ? transaction.needsReview
+          : confidence < 70,
+        categorizationSource: typeof transaction.categorizationSource === 'string' && transaction.categorizationSource
+          ? transaction.categorizationSource
+          : 'unknown',
+        uploadBatchId: batchId,
+        createdAt: now,
+        updatedAt: now,
+      };
+    })
+    .filter(Boolean);
+};
 
 export const uploadStatement = async (req, res) => {
-  console.log("uploading file",req.file)
   if (!req.file) {
     return res.status(400).json({ code: 400, error: 'No file uploaded' });
   }
 
-  const results = [];
-  const fileExt = req.file.originalname.split('.').pop().toLowerCase();
-  const allowedExts = ['pdf', 'csv', 'xls', 'xlsx'];
-  
-  if (allowedExts.includes(fileExt)) {
-    try {
-      // Create built-in FormData and fetch the Python microservice
-      const fileBuffer = fs.readFileSync(req.file.path);
-      console.log("file buffer",fileBuffer)
-      let mimeType = 'application/octet-stream';
-      if (fileExt === 'pdf') mimeType = 'application/pdf';
-      else if (fileExt === 'csv') mimeType = 'text/csv';
-      else if (fileExt === 'xls') mimeType = 'application/vnd.ms-excel';
-      else if (fileExt === 'xlsx') mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const filePath = req.file.path;
 
-      const { password } = req.body;
-      const fileBlob = new Blob([fileBuffer], { type: mimeType });
-      const formData = new FormData();
-      console.log("file blob",fileBlob)
-      console.log("form data",formData)
-      formData.append('file', fileBlob, req.file.originalname);
-      if (password) {
-        formData.append('password', password);
-      }
-      console.log("form data after append",formData)
-      // Delete local physical file immediately
-      fs.unlinkSync(req.file.path);
-
-      const parserUrl = process.env.PARSER_URL || 'http://localhost:8001/parse';
-      const response = await fetch(parserUrl, {
-        method: 'POST',
-        body: formData,
+  try {
+    const fileExt = req.file.originalname.split('.').pop().toLowerCase();
+    if (!ALLOWED_EXTENSIONS.has(fileExt)) {
+      return res.status(400).json({
+        code: 400,
+        error: 'Unsupported file type. Please upload a PDF, CSV, or Excel file.',
       });
-
-      if (response.status === 401) {
-        return res.status(401).json({ code: 401, error: 'Password required or incorrect.' });
-      }
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        return res.status(500).json({ code: 500, error: 'FastAPI microservice failed to parse statement', details: errorText });
-      }
-
-      const parseResult = await response.json();
-      const { bank, transactions, summary, insights } = parseResult;
-
-      // Save transactions to database
-      const finalResults = transactions.map(t => ({
-        user: new ObjectId(req.user._id),
-        date: new Date(t.date),
-        description: t.description,
-        amount: t.amount,
-        category: t.category,
-        confidence: t.confidence || 40,
-        needsReview: t.needsReview ?? true,
-        categorizationSource: t.categorizationSource || 'unknown',
-        createdAt: new Date(),
-        updatedAt: new Date()
-      }));
-
-      const transactionsCollection = Transaction.getCollection();
-      await transactionsCollection.deleteMany({ user: new ObjectId(req.user._id) });
-      if (finalResults.length > 0) {
-        await transactionsCollection.insertMany(finalResults);
-      }
-
-      // Return confirmation message and the parsed data
-      return res.status(200).json({ 
-        code: 200,
-        message: `Successfully parsed ${finalResults.length} transactions from ${bank}.`,
-        bank,
-        transactions: finalResults,
-        summary,
-        insights
-      });
-    } catch (error) {
-      console.error(error);
-      return res.status(500).json({ code: 500, error: 'Failed to parse statement via microservice', details: error.message });
     }
-  } else {
-    // Unsupported file type
-    fs.unlinkSync(req.file.path);
-    return res.status(400).json({ code: 400, error: 'Unsupported file type. Please upload a PDF, CSV, or Excel file.' });
+
+    const fileBuffer = await fs.promises.readFile(filePath);
+    let mimeType = 'application/octet-stream';
+    if (fileExt === 'pdf') mimeType = 'application/pdf';
+    else if (fileExt === 'csv') mimeType = 'text/csv';
+    else if (fileExt === 'xls') mimeType = 'application/vnd.ms-excel';
+    else if (fileExt === 'xlsx') {
+      mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
+
+    const { password } = req.body;
+    const fileBlob = new Blob([fileBuffer], { type: mimeType });
+    const formData = new FormData();
+    formData.append('file', fileBlob, req.file.originalname);
+    if (password) {
+      formData.append('password', password);
+    }
+
+    // Corrections are per-user. Always send the cache (even when empty) so the
+    // parser never falls back to its legacy shared cache file for a request
+    // that came from a real account. Stay below the parser's 1 MB multipart
+    // field limit; personalization is optional, correctness is not.
+    const categoryCache = await CategoryCorrection.getForUser(req.user._id);
+    let categoryCachePayload = JSON.stringify(categoryCache);
+    if (Buffer.byteLength(categoryCachePayload, 'utf8') > 900_000) {
+      categoryCachePayload = '{}';
+      console.warn('Category correction cache exceeded the safe payload size; sending an empty cache for this upload.');
+    }
+    formData.append('category_cache', categoryCachePayload);
+
+    const signal = typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(PARSER_TIMEOUT_MS)
+      : undefined;
+
+    const parserHeaders = process.env.PARSER_API_KEY
+      ? { 'X-Parser-Key': process.env.PARSER_API_KEY }
+      : undefined;
+
+    const response = await fetch(process.env.PARSER_URL || DEFAULT_PARSER_URL, {
+      method: 'POST',
+      body: formData,
+      headers: parserHeaders,
+      signal,
+    });
+
+    if (response.status === 401) {
+      return res.status(401).json({ code: 401, error: 'Password required or incorrect.' });
+    }
+
+    if (response.status === 413) {
+      return res.status(413).json({ code: 413, error: 'The uploaded statement is too large.' });
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '');
+      console.error('Parser service error:', response.status, errorText.slice(0, 500));
+      return res.status(502).json({
+        code: 502,
+        error: 'The statement parser failed to process this file.',
+      });
+    }
+
+    const parseResult = await response.json();
+    const parsedTransactions = Array.isArray(parseResult.transactions)
+      ? parseResult.transactions
+      : [];
+
+    const batchId = new ObjectId();
+    const finalResults = buildTransactionDocuments(parsedTransactions, req.user._id, batchId);
+
+    if (finalResults.length === 0) {
+      return res.status(422).json({
+        code: 422,
+        error: 'No valid transactions could be extracted from this statement. Your existing data was not changed.',
+      });
+    }
+
+    await replaceUserTransactions(new ObjectId(req.user._id), finalResults);
+
+    if (parseResult.category_cache_updates && typeof parseResult.category_cache_updates === 'object') {
+      try {
+        await CategoryCorrection.saveMany(req.user._id, parseResult.category_cache_updates);
+      } catch (cacheError) {
+        // Categorization already succeeded; a cache write failure must not
+        // make the upload appear to have failed.
+        console.error('Failed to save category cache updates:', cacheError.message);
+      }
+    }
+
+    return res.status(200).json({
+      code: 200,
+      message: `Successfully parsed ${finalResults.length} transactions from ${parseResult.bank || 'the statement'}.`,
+      bank: parseResult.bank || 'Unknown',
+      transactionCount: finalResults.length,
+      summary: parseResult.summary,
+      insights: parseResult.insights,
+    });
+  } catch (error) {
+    console.error('Upload failed:', error.message);
+    return res.status(500).json({
+      code: 500,
+      error: 'Failed to parse and save the uploaded statement.',
+    });
+  } finally {
+    try {
+      await fs.promises.unlink(filePath);
+    } catch {
+      // The file may already have been removed; nothing else to clean up.
+    }
   }
 };
-
-

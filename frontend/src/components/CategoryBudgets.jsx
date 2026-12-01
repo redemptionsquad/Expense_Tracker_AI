@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Target, Edit2, Check, AlertTriangle, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 const DEFAULT_BUDGETS = {
@@ -10,7 +10,7 @@ const DEFAULT_BUDGETS = {
   'Entertainment': 3000,
   'Transport': 4000,
   'Rent/Housing': 20000,
-  'Miscellaneous': 5000
+  'Others': 5000
 };
 
 const CategoryBudgets = ({ categoryData = [] }) => {

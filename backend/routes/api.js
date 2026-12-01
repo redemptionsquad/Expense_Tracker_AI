@@ -1,10 +1,14 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import multer from 'multer';
 
 // Import auth and middleware
 import { registerUser, loginUser, logoutUser, getMe } from '../controllers/authController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { validate } from '../middleware/validate.js';
+import { authLimiter, uploadLimiter } from '../middleware/rateLimit.js';
 
 // Import schemas
 import { registerSchema, loginSchema, updateCategorySchema } from '../validators/schemas.js';
@@ -15,17 +19,27 @@ import { getTransactions, getDashboardData } from '../controllers/getController.
 import { updateCategory } from '../controllers/updateController.js';
 
 const router = express.Router();
-// Setup Multer for file upload
-const upload = multer({ dest: 'uploads/' });
+
+// Keep uploads inside backend/uploads regardless of the process working
+// directory, and create the directory if it does not exist yet.
+const uploadsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'uploads');
+fs.mkdirSync(uploadsDir, { recursive: true });
+
+// Setup Multer for file upload. The size limit protects the parser and the
+// server from oversized or malicious uploads.
+const upload = multer({
+  dest: uploadsDir,
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+});
 
 // Auth Routes
-router.post('/api/auth/register', validate(registerSchema), registerUser);
-router.post('/api/auth/login', validate(loginSchema), loginUser);
+router.post('/api/auth/register', authLimiter, validate(registerSchema), registerUser);
+router.post('/api/auth/login', authLimiter, validate(loginSchema), loginUser);
 router.post('/api/auth/logout', logoutUser);
 router.get('/api/auth/me', protect, getMe);
 
 // Protected POST Routes
-router.post('/api/upload-statement', protect, upload.single('file'), uploadStatement);
+router.post('/api/upload-statement', protect, uploadLimiter, upload.single('file'), uploadStatement);
 
 // Protected GET Routes
 router.get('/api/transactions', protect, getTransactions);

@@ -1,7 +1,7 @@
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Menu, Search, Sparkles, Upload, Bell } from 'lucide-react';
-import { AuthContext } from '../context/AuthContext';
+import { Menu, Sparkles, Upload } from 'lucide-react';
+import { AuthContext } from '../context/auth-context';
 
 const Header = ({ onOpenMobileMenu, onOpenUpload }) => {
   const { user } = useContext(AuthContext);

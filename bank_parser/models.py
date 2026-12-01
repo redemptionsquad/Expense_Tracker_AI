@@ -27,3 +27,7 @@ class ParseResponse(BaseModel):
     insights: List[str]
     confidence_score: float
     parser_used: str
+    # Per-user description -> category mappings learned during this parse.
+    # The backend persists these in MongoDB; the parser does not write them
+    # to a shared file.
+    category_cache_updates: Dict[str, str] = Field(default_factory=dict)

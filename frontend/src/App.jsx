@@ -1,4 +1,4 @@
-import React, { useState, lazy, Suspense } from 'react';
+import { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Outlet } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Sidebar from './components/Sidebar';
@@ -17,7 +17,14 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: 1,
+      staleTime: 60_000,
+      // Retry transient failures once, but never retry 4xx responses such as
+      // an expired session or a validation error.
+      retry: (failureCount, error) => {
+        const status = error?.response?.status;
+        if (status && status < 500) return false;
+        return failureCount < 1;
+      },
     },
   },
 });
