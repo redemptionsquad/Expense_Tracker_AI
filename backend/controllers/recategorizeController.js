@@ -23,12 +23,19 @@ const categorizeViaParser = async (transactions, userId, parserApiKey) => {
     ? AbortSignal.timeout(PARSER_TIMEOUT_MS)
     : undefined;
 
-  const response = await fetch(`${process.env.PARSER_URL || DEFAULT_PARSER_URL}/categorize`, {
+  // .env.example documents PARSER_URL as the /parse endpoint, so accept both
+  // forms instead of requesting /parse/categorize.
+  const parserBaseUrl = (process.env.PARSER_URL || DEFAULT_PARSER_URL).replace(/\/parse\/?$/, '');
+  const response = await fetch(`${parserBaseUrl}/categorize`, {
     method: 'POST',
     headers: parserHeaders,
     body: JSON.stringify({
       transactions,
       category_cache: categoryCache,
+      // Recategorization re-applies the deterministic narration rules and the
+      // user's correction cache. Re-running the AI fallback here is slow (one
+      // provider call per chunk) and usually returns the same 'Others' guess.
+      use_ai: false,
     }),
     signal,
   });
@@ -128,8 +135,11 @@ export const recategorizeTransactions = async (req, res) => {
       // Never downgrade a specific category to 'Others'.
       if (oldCategory !== 'Others' && newCategory === 'Others') continue;
 
-      // Skip if no meaningful change.
-      if (oldCategory === newCategory && tx.categorizationSource === result.categorizationSource) continue;
+      // Only report actual category changes. A different categorization source
+      // with the same category (e.g. ai -> unknown for 'Others') is not a
+      // recategorization; treating it as one would overwrite confidence and
+      // review metadata without improving the category.
+      if (oldCategory === newCategory) continue;
 
       changes.push({
         id: String(tx._id),
@@ -145,7 +155,7 @@ export const recategorizeTransactions = async (req, res) => {
       if (mode === 'apply') {
         txUpdateOps.push({
           updateOne: {
-            filter: { _id: tx._id },
+            filter: { _id: tx._id, user: userId },
             update: {
               $set: {
                 category: newCategory,
@@ -195,13 +205,19 @@ export const recategorizeTransactions = async (req, res) => {
     }
 
     if (correctionOps.length > 0) {
-      await CategoryCorrection.saveMany(userId, Object.fromEntries(
-        correctionOps.map(op => {
-          const filter = op.updateOne.filter;
-          const update = op.updateOne.update;
-          return [filter.description, update.$set.category];
-        })
-      ));
+      try {
+        await CategoryCorrection.saveMany(userId, Object.fromEntries(
+          correctionOps.map(op => {
+            const filter = op.updateOne.filter;
+            const update = op.updateOne.update;
+            return [filter.description, update.$set.category];
+          })
+        ));
+      } catch (cacheError) {
+        // The transactions were already updated; a cache write failure must
+        // not turn a successful recategorization into a 500.
+        console.error('Failed to save recategorization corrections:', cacheError.message);
+      }
     }
 
     // Save new cache updates from the parser (non-Others only).

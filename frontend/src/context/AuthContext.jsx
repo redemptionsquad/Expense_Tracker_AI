@@ -18,14 +18,16 @@ export const AuthProvider = ({ children }) => {
     const fetchUser = async () => {
       try {
         const data = await getCurrentUser({ signal: controller.signal });
+        if (controller.signal.aborted) return;
         setUser(data);
       } catch (error) {
+        if (controller.signal.aborted) return;
         if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
           // A 401 here just means there is no active session.
           setUser(null);
         }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 

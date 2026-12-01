@@ -35,13 +35,23 @@ export const protect = async (req, res, next) => {
       return res.status(401).json({ error: 'Not authorized, token failed' });
     }
 
-    const user = await User.getCollection().findOne({ _id: new ObjectId(decoded.id) });
+    // A database outage is not an authentication failure: answering 401 would
+    // make every client treat it as an expired session.
+    let user;
+    try {
+      user = await User.getCollection().findOne(
+        { _id: new ObjectId(decoded.id) },
+        { projection: { password: 0 } }
+      );
+    } catch (dbError) {
+      console.error('Authentication lookup failed:', dbError.message);
+      return res.status(503).json({ error: 'Service temporarily unavailable' });
+    }
 
     if (!user) {
       return res.status(401).json({ error: 'Not authorized, user not found' });
     }
 
-    delete user.password;
     req.user = user;
     return next();
   } catch (error) {

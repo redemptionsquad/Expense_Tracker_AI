@@ -18,6 +18,7 @@ export const getTransactions = async (req, res) => {
   try {
     const transactions = await Transaction.getCollection()
       .find({ user: new ObjectId(req.user._id) })
+      .project({ user: 0 })
       .sort({ date: -1 })
       .toArray();
     res.json(transactions);
@@ -58,16 +59,8 @@ export const getDashboardData = async (req, res) => {
               { $match: { value: { $gt: 0 } } },
               { $sort: { value: -1 } },
             ],
-            monthly: [
-              {
-                $group: {
-                  _id: { year: { $year: '$date' }, month: { $month: '$date' } },
-                  income: incomeExpression,
-                  expense: expenseExpression,
-                },
-              },
-              { $sort: { '_id.year': 1, '_id.month': 1 } },
-            ],
+            // Monthly totals are the sum of the daily buckets below, so the
+            // aggregation does not scan the ledger a second time for them.
             daily: [
               {
                 $group: {
@@ -93,20 +86,39 @@ export const getDashboardData = async (req, res) => {
       value: row.value,
     }));
 
-    // Keep `month` zero-based for compatibility with the existing frontend
-    // contract (the old implementation used Date#getMonth()).
-    const monthlyData = (result?.monthly || []).map((row) => ({
-      name: `${MONTH_NAMES[row._id.month - 1]} ${row._id.year}`,
-      year: row._id.year,
-      month: row._id.month - 1,
-      income: row.income,
-      expense: row.expense,
-    }));
-
     const dailyLookup = new Map();
     for (const row of result?.daily || []) {
       dailyLookup.set(`${row._id.year}-${row._id.month}-${row._id.day}`, row);
     }
+
+    // Roll the daily buckets up into months. Summing the same expressions per
+    // day and adding them gives exactly the per-month aggregate, in the same
+    // ascending order the old $group produced.
+    const monthlyBuckets = new Map();
+    for (const row of dailyLookup.values()) {
+      const key = `${row._id.year}-${row._id.month}`;
+      const bucket = monthlyBuckets.get(key) || {
+        year: row._id.year,
+        month: row._id.month,
+        income: 0,
+        expense: 0,
+      };
+      bucket.income += row.income || 0;
+      bucket.expense += row.expense || 0;
+      monthlyBuckets.set(key, bucket);
+    }
+
+    // Keep `month` zero-based for compatibility with the existing frontend
+    // contract (the old implementation used Date#getMonth()).
+    const monthlyData = [...monthlyBuckets.values()]
+      .sort((a, b) => a.year - b.year || a.month - b.month)
+      .map((row) => ({
+        name: `${MONTH_NAMES[row.month - 1]} ${row.year}`,
+        year: row.year,
+        month: row.month - 1,
+        income: row.income,
+        expense: row.expense,
+      }));
 
     const dailyData = {};
     for (const month of monthlyData) {

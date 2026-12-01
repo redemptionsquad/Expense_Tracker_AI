@@ -13,6 +13,10 @@ class Transaction(BaseModel):
     confidence: int = Field(default=40, description="Category confidence score from 0 to 100")
     needsReview: bool = Field(default=True, description="Whether the category should be reviewed by the user")
     categorizationSource: str = Field(default="unknown", description="Source used to categorize the transaction")
+    # enrich_transaction() attaches these for the categorizer; exclude=True keeps
+    # them out of the /parse JSON so the response shape is unchanged.
+    merchant_name: str = Field(default="", exclude=True, description="UPI merchant name (internal only)")
+    vpa: str = Field(default="", exclude=True, description="UPI VPA (internal only)")
 
 class Summary(BaseModel):
     total_expenses: float
@@ -56,6 +60,9 @@ class CategorizeTransactionResult(BaseModel):
 class CategorizeRequest(BaseModel):
     transactions: List[CategorizeTransactionInput]
     category_cache: Optional[Dict[str, str]] = None
+    # Recategorization is a deterministic re-run of the rules/cache. AI is only
+    # used when parsing new statements, so callers can skip the slow fallback.
+    use_ai: bool = True
 
 
 class CategorizeResponse(BaseModel):

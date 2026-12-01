@@ -116,6 +116,11 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`Server is running on http://${HOST}:${PORT}`);
 });
 
+server.on('error', (error) => {
+  console.error('HTTP server failed to start:', error.message);
+  process.exit(1);
+});
+
 let shuttingDown = false;
 const shutdown = (signal) => {
   if (shuttingDown) return;

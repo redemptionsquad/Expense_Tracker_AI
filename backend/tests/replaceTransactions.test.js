@@ -8,6 +8,9 @@ const matches = (row, filter) =>
     if (expected && typeof expected === 'object' && '$in' in expected) {
       return expected.$in.includes(row[key]);
     }
+    if (expected && typeof expected === 'object' && '$ne' in expected) {
+      return row[key] !== expected.$ne;
+    }
     return row[key] === expected;
   });
 
@@ -133,4 +136,31 @@ test('a failed fallback insert removes only the new partial batch', async () => 
     collection.rows.map((row) => row.description),
     ['old row']
   );
+});
+
+test('fallback keeps only the newest upload when two uploads overlap', async () => {
+  const collection = makeCollection([
+    { _id: 'old-1', user: 'u1', description: 'old row' },
+  ]);
+
+  // Another upload finishes its insert while this one is still running.
+  const originalInsertMany = collection.insertMany;
+  collection.insertMany = async (documents) => {
+    const result = await originalInsertMany(documents);
+    await originalInsertMany([
+      { user: 'u1', description: 'concurrent row', uploadBatchId: 'batch-other' },
+    ]);
+    return result;
+  };
+
+  await withCollection(collection, () =>
+    replaceUserTransactions(
+      'u1',
+      [{ user: 'u1', description: 'new one', uploadBatchId: 'batch-1' }],
+      fallbackClient
+    )
+  );
+
+  // Exactly one ledger survives: the upload that finished last.
+  assert.deepEqual(collection.rows.map((row) => row.description), ['new one']);
 });

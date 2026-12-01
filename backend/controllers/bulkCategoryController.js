@@ -73,7 +73,7 @@ export const bulkUpdateCategory = async (req, res) => {
     // Build bulk update operations for the transactions collection.
     const txOps = transactions.map((tx) => ({
       updateOne: {
-        filter: { _id: tx._id },
+        filter: { _id: tx._id, user: userId },
         update: {
           $set: {
             category: categoryTrimmed,
@@ -86,7 +86,7 @@ export const bulkUpdateCategory = async (req, res) => {
       },
     }));
 
-    // Build correction cache operations (one per unique description).
+    // Build correction cache entries (one per unique description).
     const correctionMap = new Map();
     for (const tx of transactions) {
       const desc = String(tx.description || '').trim();
@@ -95,17 +95,6 @@ export const bulkUpdateCategory = async (req, res) => {
         correctionMap.set(normalized, desc);
       }
     }
-
-    const correctionOps = Array.from(correctionMap.keys()).map((normalized) => ({
-      updateOne: {
-        filter: { user: userId, description: normalized },
-        update: {
-          $set: { category: categoryTrimmed, updatedAt: now },
-          $setOnInsert: { createdAt: now },
-        },
-        upsert: true,
-      },
-    }));
 
     // Execute writes.
     let updatedCount = 0;
@@ -116,7 +105,7 @@ export const bulkUpdateCategory = async (req, res) => {
       }
     }
 
-    if (correctionOps.length > 0) {
+    if (correctionMap.size > 0) {
       try {
         // Convert ops to saveMany-friendly format.
         const entries = {};

@@ -10,10 +10,13 @@ const COLORS = ['#10B981', '#06B6D4', '#6366F1', '#8B5CF6', '#F59E0B', '#EC4899'
 const CustomPieTooltip = ({ active, payload }) => {
   if (active && payload && payload.length) {
     const data = payload[0];
+    // With <Cell fill> Recharts exposes the colour on the nested payload; the
+    // top-level `color` is not always populated.
+    const color = data.payload?.fill || data.color;
     return (
       <div className="bg-slate-900/95 border border-slate-700/80 p-3 rounded-xl shadow-xl backdrop-blur-md text-xs">
         <p className="font-bold text-white mb-1 flex items-center gap-2">
-          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: data.color }} />
+          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color }} />
           {data.name}
         </p>
         <p className="text-[var(--text-muted)]">
@@ -46,7 +49,13 @@ const Dashboard = () => {
   const outletContext = useOutletContext();
   const openUploadModal = outletContext?.openUploadModal;
 
-  const { data = { totalIncome: 0, totalExpense: 0, categoryData: [], monthlyData: [], dailyData: {} }, isLoading } = useQuery({
+  const {
+    data = { totalIncome: 0, totalExpense: 0, categoryData: [], monthlyData: [], dailyData: {} },
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['dashboard'],
     queryFn: getDashboardData
   });
@@ -100,6 +109,23 @@ const Dashboard = () => {
           </button>
         )}
       </div>
+
+      {/* Load failure banner — without this the cards silently render as ₹0 */}
+      {isError && (
+        <div role="alert" className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-xs text-rose-200">
+            <ArrowDownRight size={16} className="text-rose-400 shrink-0" />
+            {error?.message || 'Could not load your dashboard data. The figures below may be incomplete.'}
+          </span>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="text-xs px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-semibold border border-rose-500/40 transition-colors shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Metric Cards Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -246,7 +272,7 @@ const Dashboard = () => {
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
                       <span className="text-slate-300 truncate font-medium">{cat.name}</span>
                     </div>
-                    <span className="font-bold text-white">₹{cat.value.toFixed(0)}</span>
+                    <span className="font-bold text-white">₹{Number(cat.value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
                   </div>
                 ))}
               </div>

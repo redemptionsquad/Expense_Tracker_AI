@@ -28,3 +28,11 @@ export const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 30,
 });
+
+// Recategorizing scans the whole ledger and calls the parser/LLM for each
+// chunk, so it needs the same kind of ceiling as an upload.
+export const recategorizeLimiter = rateLimit({
+  ...baseOptions,
+  windowMs: 60 * 60 * 1000,
+  limit: 60,
+});

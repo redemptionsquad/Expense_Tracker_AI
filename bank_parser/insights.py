@@ -83,8 +83,10 @@ def generate_insights_summary(transactions: List[Dict[str, Any]], api_keys: dict
         }
         
     df = pd.DataFrame(transactions)
-    df['date'] = pd.to_datetime(df['date'])
-    df['month'] = df['date'].dt.strftime('%Y-%m')
+    # AI-fallback dates are not normalised, and a single bad row used to raise
+    # and fail the whole upload. Coerce instead; unknown dates group together.
+    df['date'] = pd.to_datetime(df['date'], errors='coerce', format='mixed', dayfirst=True)
+    df['month'] = df['date'].dt.strftime('%Y-%m').fillna('Unknown')
     
     # Separate expenses (debit) and income (credit)
     expenses_df = df[df['amount'] < 0]

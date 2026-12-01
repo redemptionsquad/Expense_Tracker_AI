@@ -30,9 +30,16 @@ export const replaceUserTransactions = async (userId, documents, client = getCli
 
     console.warn('MongoDB transactions unavailable; using safe insert-then-delete fallback.');
 
-    const previousIds = (
-      await collection.find({ user: userId }).project({ _id: 1 }).toArray()
-    ).map((doc) => doc._id);
+    if (documents.length === 0) {
+      await collection.deleteMany({ user: userId });
+      return { mode: 'fallback' };
+    }
+
+    // The batch id must identify exactly the rows this call wrote.
+    const batchId = documents[0].uploadBatchId;
+    if (!batchId) {
+      throw new Error('uploadBatchId is required for the fallback path');
+    }
 
     try {
       const insertResult = await collection.insertMany(documents);
@@ -42,29 +49,26 @@ export const replaceUserTransactions = async (userId, documents, client = getCli
     } catch (insertError) {
       // Do not leave a partially inserted batch behind on top of the old
       // ledger. The batch id lets us remove exactly what this upload wrote.
-      const batchId = documents[0]?.uploadBatchId;
-      if (batchId) {
-        await collection.deleteMany({ uploadBatchId: batchId }).catch(() => {});
-      }
+      await collection.deleteMany({ uploadBatchId: batchId }).catch(() => {});
       throw insertError;
     }
 
-    if (previousIds.length > 0) {
-      try {
-        await collection.deleteMany({ _id: { $in: previousIds } });
-      } catch (deleteError) {
-        // Remove the newly inserted rows so a failed cleanup cannot leave the
-        // user with two copies of the same statement.
-        const batchId = documents[0]?.uploadBatchId;
-        if (batchId) {
-          await collection.deleteMany({ uploadBatchId: batchId }).catch(() => {});
-        }
-        throw deleteError;
-      }
+    // Delete everything that is not this batch: the old ledger plus any rows
+    // a concurrent upload inserted meanwhile. Snapshotting _ids instead let two
+    // overlapping uploads each miss the other's rows and leave both statements
+    // merged into one double-counted ledger.
+    try {
+      await collection.deleteMany({ user: userId, uploadBatchId: { $ne: batchId } });
+    } catch (deleteError) {
+      // Remove the newly inserted rows so a failed cleanup cannot leave the
+      // user with two copies of the same statement.
+      await collection.deleteMany({ uploadBatchId: batchId }).catch(() => {});
+      throw deleteError;
     }
 
     return { mode: 'fallback' };
   } finally {
-    await session.endSession();
+    // Session cleanup must not mask the original error.
+    await session.endSession().catch(() => {});
   }
 };

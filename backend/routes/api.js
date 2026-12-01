@@ -8,7 +8,7 @@ import multer from 'multer';
 import { registerUser, loginUser, logoutUser, getMe } from '../controllers/authController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { validate } from '../middleware/validate.js';
-import { authLimiter, uploadLimiter } from '../middleware/rateLimit.js';
+import { authLimiter, uploadLimiter, recategorizeLimiter } from '../middleware/rateLimit.js';
 
 // Import schemas
 import { registerSchema, loginSchema, updateCategorySchema } from '../validators/schemas.js';
@@ -31,8 +31,30 @@ fs.mkdirSync(uploadsDir, { recursive: true });
 // server from oversized or malicious uploads.
 const upload = multer({
   dest: uploadsDir,
-  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  limits: {
+    fileSize: 15 * 1024 * 1024,
+    files: 1,
+    // The endpoint expects one file plus an optional password; without these
+    // caps an authenticated client can post an unbounded number of text parts.
+    fields: 10,
+    parts: 12,
+    fieldNameSize: 100,
+    fieldSize: 16 * 1024,
+  },
 });
+
+// Statement files are unlinked after each request; anything older than a day
+// was orphaned by a crash or restart and would otherwise grow without bound.
+for (const entry of fs.readdirSync(uploadsDir)) {
+  const orphan = path.join(uploadsDir, entry);
+  try {
+    if (Date.now() - fs.statSync(orphan).mtimeMs > 24 * 60 * 60 * 1000) {
+      fs.unlinkSync(orphan);
+    }
+  } catch {
+    // A file removed concurrently is not a problem.
+  }
+}
 
 // Auth Routes
 router.post('/api/auth/register', authLimiter, validate(registerSchema), registerUser);
@@ -49,8 +71,9 @@ router.get('/api/dashboard', protect, getDashboardData);
 
 // Protected PUT Routes
 router.put('/api/transaction/:id/category', protect, validate(updateCategorySchema), updateCategory);
-router.post('/api/transactions/recategorize', protect, recategorizeTransactions);
-router.put('/api/transactions/bulk-category', protect, bulkUpdateCategory);
+// Both endpoints trigger parser/LLM work over the whole ledger.
+router.post('/api/transactions/recategorize', protect, recategorizeLimiter, recategorizeTransactions);
+router.put('/api/transactions/bulk-category', protect, recategorizeLimiter, bulkUpdateCategory);
 
 export default router;
 

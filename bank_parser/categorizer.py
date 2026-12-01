@@ -3,6 +3,7 @@ import os
 import json
 import time
 import logging
+import tempfile
 from typing import Optional
 
 # pyrefly: ignore [missing-import]
@@ -57,13 +58,20 @@ def save_cache(cache: dict, namespace: Optional[str] = None):
     """Atomic-ish write: write to a temp file then replace, so a crash
     mid-write can't leave you with a truncated/corrupt cache file."""
     path = _cache_path(namespace)
-    tmp_path = f"{path}.tmp"
+    # A fixed ".tmp" name let two concurrent writes clobber each other.
+    fd, tmp_path = tempfile.mkstemp(
+        dir=os.path.dirname(path) or ".", prefix=".category_cache.", suffix=".tmp"
+    )
     try:
-        with open(tmp_path, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(cache, f, indent=2, ensure_ascii=False)
         os.replace(tmp_path, path)
     except Exception as e:
         logger.warning("Failed to save category cache: %s", e)
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
 
 
 def _cache_path(namespace: Optional[str]) -> str:
@@ -150,7 +158,7 @@ CATEGORIES = {
     'Bank Charges': [
         'charge', 'charges', 'service charges',
         'sms_chgs', 'uncoll chrg', 'fee',
-        'apy', 'gst', 'tax', 'penalty',
+        'apy', 'gst', 'penalty',
         'interest', 'processing fee'
     ],
     'Shopping': [
@@ -370,14 +378,8 @@ def categorize_transaction_with_metadata(tx: any, amount: Optional[float] = None
 
     norm_desc = normalize_description(description)
 
-    if amount is not None:
-        try:
-            amt = float(amount)
-            if amt > 0:
-                return category_result('Transfers/Income', 100, 'amount_sign')
-        except Exception:
-            pass
-
+    # An explicit user correction wins over the amount-sign shortcut; otherwise
+    # a corrected credit (e.g. a refund) was re-labelled Transfers/Income.
     if cache and norm_desc in cache:
         cached_category = cache[norm_desc]
         # Never trust a cache value blindly: it may come from an older file
@@ -388,6 +390,14 @@ def categorize_transaction_with_metadata(tx: any, amount: Optional[float] = None
                 # Only explicit user corrections are stored as 'Others', so
                 # honor them instead of letting a keyword rule override them.
                 return category_result(cached_category, 100, 'cache')
+
+    if amount is not None:
+        try:
+            amt = float(amount)
+            if amt > 0:
+                return category_result('Transfers/Income', 100, 'amount_sign')
+        except Exception:
+            pass
 
     is_debit = False
     if amount is not None:
@@ -547,6 +557,10 @@ def _call_provider(provider_key: str, prompt: str, api_keys: dict, json_mode: bo
 
 
 def _call_llm_with_fallback(prompt: str, api_keys: dict, json_mode: bool = False, max_tokens: int = 10) -> Optional[str]:
+    # Rule-based categorization works without any provider: return immediately
+    # instead of sleeping through retries for every chunk.
+    if not any(api_keys.get(key) for key in _PROVIDER_ORDER):
+        return None
     for provider_key in _PROVIDER_ORDER:
         if provider_key in _DISABLED_PROVIDERS:
             continue

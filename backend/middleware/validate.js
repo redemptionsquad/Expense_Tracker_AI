@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 export const validate = (schema) => (req, res, next) => {
   try {
+    // req.query is read-only in Express 5 and no schema validates it yet, so
+    // only the parts that can be written back are parsed.
     const parsed = schema.parse({
       body: req.body,
-      query: req.query,
       params: req.params,
     });
 

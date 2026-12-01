@@ -6,6 +6,10 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        // Used by the header so the upload label appears on large phones.
+        xs: '480px',
+      },
       colors: {
         'bg-primary': '#0f111a',
         'bg-secondary': '#1a1d2d',
@@ -21,7 +25,7 @@ export default {
         'glass-border': 'rgba(255, 255, 255, 0.05)',
       },
       fontFamily: {
-        sans: ['Outfit', 'sans-serif'],
+        sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
       }
     },
   },

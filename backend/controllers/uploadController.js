@@ -49,6 +49,13 @@ const buildTransactionDocuments = (transactions, userId, batchId) => {
           ? transaction.categorizationSource
           : 'unknown',
         uploadBatchId: batchId,
+        // Keep the parser's transaction metadata: recategorization feeds these
+        // back to the categorizer (bank/reference/balance), so dropping them
+        // degraded AI categorization on the next run.
+        type: transaction.type === 'credit' ? 'credit' : 'debit',
+        balance: toFiniteNumber(transaction.balance, 0),
+        reference: String(transaction.reference || ''),
+        bank: String(transaction.bank || ''),
         createdAt: now,
         updatedAt: now,
       };

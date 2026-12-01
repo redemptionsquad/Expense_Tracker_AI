@@ -1,4 +1,4 @@
-import { useMemo, useState, lazy, Suspense } from 'react';
+import { memo, useCallback, useMemo, useState, lazy, Suspense } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { getTransactions, updateTransactionCategory, recategorizeTransactions, bulkUpdateTransactionCategory } from '../api';
@@ -66,6 +66,81 @@ const groupTransactionsByCounterparty = (transactions) => {
     .sort((a, b) => b.count - a.count);
 };
 
+/**
+ * A single ledger row. Memoized so changing one category (or typing in the
+ * search box) only re-renders the rows that actually changed instead of the
+ * whole table.
+ */
+const TransactionRow = memo(({ transaction, isUpdating, onCategoryChange }) => {
+  const amount = Number(transaction.amount) || 0;
+  const categoryOptions =
+    transaction.category && !CATEGORIES.includes(transaction.category)
+      ? [...CATEGORIES, transaction.category]
+      : CATEGORIES;
+
+  return (
+    <tr>
+      <td className="whitespace-nowrap font-medium text-slate-400 text-xs">
+        {new Date(transaction.date).toLocaleDateString('en-US', {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        })}
+      </td>
+
+      <td className="max-w-[280px]">
+        <p className="font-semibold text-white truncate text-xs" title={transaction.description}>
+          {transaction.description}
+        </p>
+      </td>
+
+      <td className="whitespace-nowrap font-extrabold text-sm font-mono-num">
+        {amount >= 0 ? (
+          <span className="text-emerald-400">+₹{Math.abs(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+        ) : (
+          <span className="text-rose-400">-₹{Math.abs(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+        )}
+      </td>
+
+      <td>
+        <select
+          value={transaction.category || 'Others'}
+          onChange={(event) => onCategoryChange(transaction._id, event.target.value)}
+          disabled={isUpdating}
+          aria-label={`Category for ${transaction.description}`}
+          className="select-pill disabled:opacity-60"
+        >
+          {categoryOptions.map((category) => (
+            <option key={category} value={category}>{category}</option>
+          ))}
+        </select>
+      </td>
+
+      <td className="whitespace-nowrap">
+        <span className={`badge-pill text-[11px] ${transaction.categorizationSource === 'ai' ? 'badge-cyan' : 'badge-mint'}`}>
+          {getSourceLabel(transaction.categorizationSource)}
+        </span>
+      </td>
+
+      <td className="whitespace-nowrap">
+        <span className={`badge-pill ${transaction.needsReview ? 'badge-amber' : 'badge-mint'}`}>
+          {transaction.needsReview ? (
+            <>
+              <AlertTriangle size={12} /> Needs Review
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={12} /> {typeof transaction.confidence === 'number' ? `${transaction.confidence}% Confidence` : 'Verified'}
+            </>
+          )}
+        </span>
+      </td>
+    </tr>
+  );
+});
+
+TransactionRow.displayName = 'TransactionRow';
+
 const Transactions = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -73,17 +148,21 @@ const Transactions = () => {
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
   const [internalUploadOpen, setInternalUploadOpen] = useState(false);
   const [updateError, setUpdateError] = useState('');
-  const [recategorizeStage, setRecategorizeStage] = useState<'idle' | 'preview' | 'confirm'>('idle');
+  const [notice, setNotice] = useState('');
+  const [recategorizeStage, setRecategorizeStage] = useState('idle');
   const [previewChanges, setPreviewChanges] = useState([]);
+  const [previewSummary, setPreviewSummary] = useState({});
   const [groupByCounterparty, setGroupByCounterparty] = useState(false);
-  const [selectedGroupIds, setSelectedGroupIds] = useState([]);
-  const [selectedGroupCategory, setSelectedGroupCategory] = useState('');
+  // Per-counterparty bulk selection: { [counterparty]: category }. Keeping it
+  // keyed per group stops picking a category in one group from hijacking the
+  // pending selection of another.
+  const [groupCategories, setGroupCategories] = useState({});
 
   const outletContext = useOutletContext();
   const openUploadModal = outletContext?.openUploadModal || (() => setInternalUploadOpen(true));
   const queryClient = useQueryClient();
 
-  const { data: transactions = [], isLoading } = useQuery({
+  const { data: transactions = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ['transactions'],
     queryFn: getTransactions,
   });
@@ -113,12 +192,12 @@ const Transactions = () => {
 
       return { previous };
     },
-    onError: (error, _variables, context) => {
+    onError: (mutationError, _variables, context) => {
       if (context?.previous) {
         queryClient.setQueryData(['transactions'], context.previous);
       }
       setUpdateError(
-        error.response?.data?.error || error.message || 'Failed to update the category.'
+        mutationError.response?.data?.error || mutationError.message || 'Failed to update the category.'
       );
     },
     onSettled: () => {
@@ -132,9 +211,9 @@ const Transactions = () => {
     onMutate: () => {
       setUpdateError('');
     },
-    onError: (error) => {
+    onError: (mutationError) => {
       setUpdateError(
-        error.response?.data?.error || error.message || 'Recategorization failed.'
+        mutationError.response?.data?.error || mutationError.message || 'Recategorization failed.'
       );
       setRecategorizeStage('idle');
     },
@@ -149,22 +228,25 @@ const Transactions = () => {
     onMutate: () => {
       setUpdateError('');
     },
-    onError: (error) => {
+    onError: (mutationError) => {
       setUpdateError(
-        error.response?.data?.error || error.message || 'Bulk category update failed.'
+        mutationError.response?.data?.error || mutationError.message || 'Bulk category update failed.'
       );
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      setSelectedGroupIds([]);
-      setSelectedGroupCategory('');
+      setGroupCategories({});
     },
   });
 
-  const handleCategoryChange = (id, newCategory) => {
-    categoryMutation.mutate({ id, category: newCategory });
-  };
+  const { mutate: mutateCategory } = categoryMutation;
+  const handleCategoryChange = useCallback(
+    (id, newCategory) => {
+      mutateCategory({ id, category: newCategory });
+    },
+    [mutateCategory]
+  );
 
   const handleUploadSuccess = () => {
     queryClient.invalidateQueries({ queryKey: ['transactions'] });
@@ -173,9 +255,23 @@ const Transactions = () => {
 
   const handleRecategorizePreview = async () => {
     setUpdateError('');
+    setNotice('');
     try {
       const data = await recategorizeMutation.mutateAsync({ mode: 'preview' });
-      setPreviewChanges(data.changes || []);
+      const changes = Array.isArray(data?.changes) ? data.changes : [];
+
+      if (changes.length === 0) {
+        setRecategorizeStage('idle');
+        setPreviewChanges([]);
+        setPreviewSummary({});
+        setNotice('All transactions are already up to date — nothing to recategorize.');
+        return;
+      }
+
+      setPreviewChanges(changes);
+      setPreviewSummary(data?.changesByCategory && typeof data.changesByCategory === 'object'
+        ? data.changesByCategory
+        : {});
       setRecategorizeStage('preview');
     } catch {
       // Error handled by mutation onError
@@ -185,9 +281,12 @@ const Transactions = () => {
   const handleRecategorizeConfirm = async () => {
     setUpdateError('');
     try {
-      await recategorizeMutation.mutateAsync({ mode: 'apply' });
+      const data = await recategorizeMutation.mutateAsync({ mode: 'apply' });
+      const applied = Array.isArray(data?.changes) ? data.changes.length : 0;
       setRecategorizeStage('idle');
       setPreviewChanges([]);
+      setPreviewSummary({});
+      setNotice(`Recategorized ${applied} transaction${applied === 1 ? '' : 's'}.`);
     } catch {
       // Error handled by mutation onError
     }
@@ -196,13 +295,18 @@ const Transactions = () => {
   const handleCancelRecategorize = () => {
     setRecategorizeStage('idle');
     setPreviewChanges([]);
+    setPreviewSummary({});
   };
 
-  const handleBulkApply = async () => {
-    if (!selectedGroupCategory || !selectedGroupIds.length) return;
+  const handleBulkApply = async (group) => {
+    const category = groupCategories[group.counterparty];
+    if (!category || group.transactions.length === 0) return;
     setUpdateError('');
     try {
-      await bulkMutation.mutateAsync({ ids: selectedGroupIds, category: selectedGroupCategory });
+      await bulkMutation.mutateAsync({
+        ids: group.transactions.map((transaction) => String(transaction._id)),
+        category,
+      });
     } catch {
       // Error handled by mutation onError
     }
@@ -239,25 +343,29 @@ const Transactions = () => {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }, [transactions, searchTerm, selectedCategory, selectedSource, needsReviewOnly]);
 
+  // Groups respect the active search/filters, so the grouped view never shows
+  // rows the table would have hidden.
   const groupedTransactions = useMemo(() => {
     if (!groupByCounterparty) return [];
-    return groupTransactionsByCounterparty(transactions);
-  }, [transactions, groupByCounterparty]);
+    return groupTransactionsByCounterparty(filteredTransactions);
+  }, [filteredTransactions, groupByCounterparty]);
 
   const viewType = useMemo(() => {
     if (isLoading) return 'loading';
+    if (isError) return 'error';
     if (groupByCounterparty && groupedTransactions.length > 0) return 'grouped';
     if (filteredTransactions.length === 0) return 'empty';
     return 'table';
-  }, [isLoading, groupByCounterparty, groupedTransactions, filteredTransactions.length]);
+  }, [isLoading, isError, groupByCounterparty, groupedTransactions, filteredTransactions.length]);
 
   const reviewCount = useMemo(
-    () => transactions.filter((transaction) => transaction.needsReview).length,
+    () => transactions.reduce((count, transaction) => (transaction.needsReview ? count + 1 : count), 0),
     [transactions]
   );
 
-  const hasActiveFilters =
-    searchTerm || selectedCategory !== 'ALL' || selectedSource !== 'ALL' || needsReviewOnly;
+  const hasActiveFilters = Boolean(
+    searchTerm || selectedCategory !== 'ALL' || selectedSource !== 'ALL' || needsReviewOnly
+  );
 
   return (
     <div className="space-y-6">
@@ -271,9 +379,10 @@ const Transactions = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {reviewCount > 0 && (
             <button
+              type="button"
               onClick={() => setNeedsReviewOnly(!needsReviewOnly)}
               className={`text-xs px-3 py-2 rounded-xl font-semibold border flex items-center gap-1.5 transition-all ${
                 needsReviewOnly
@@ -287,16 +396,19 @@ const Transactions = () => {
           )}
 
           <button
+            type="button"
             onClick={handleRecategorizePreview}
             disabled={recategorizeMutation.isPending}
-            className={`text-xs px-3 py-2.5 rounded-xl font-semibold border flex items-center gap-1.5 transition-all ${recategorizeStage === 'idle' ? 'bg-slate-900 text-emerald-400 border-slate-800 hover:bg-slate-800' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'}`}
+            className={`text-xs px-3 py-2.5 rounded-xl font-semibold border flex items-center gap-1.5 transition-all disabled:opacity-60 ${recategorizeStage === 'idle' ? 'bg-slate-900 text-emerald-400 border-slate-800 hover:bg-slate-800' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'}`}
           >
             <Receipt size={14} />
-            <span>{recategorizeStage === 'idle' ? 'Recategorize All' : 'Recategorizing...'}</span>
+            <span>{recategorizeMutation.isPending ? 'Recategorizing...' : 'Recategorize All'}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setGroupByCounterparty((prev) => !prev)}
+            aria-pressed={groupByCounterparty}
             className={`text-xs px-3 py-2.5 rounded-xl font-semibold border flex items-center gap-1.5 transition-all ${
               groupByCounterparty
                 ? 'bg-slate-900 text-emerald-400 border-slate-800 hover:bg-slate-800'
@@ -307,7 +419,7 @@ const Transactions = () => {
             <span>{groupByCounterparty ? 'Ungroup' : 'Group by Counterparty'}</span>
           </button>
 
-          <button className="btn-emerald text-xs py-2.5 px-4" onClick={openUploadModal}>
+          <button type="button" className="btn-emerald text-xs py-2.5 px-4" onClick={openUploadModal}>
             <Upload size={16} />
             <span>Upload Statement</span>
           </button>
@@ -323,9 +435,9 @@ const Transactions = () => {
           </div>
           <p className="text-xs text-emerald-200">
             {previewChanges.length} transaction(s) would be recategorized.
-            {previewChanges.length > 0 && (
+            {Boolean(previewSummary.Transfers) && (
               <span className="text-emerald-300 ml-2">
-                ({'Transfers' in (previewChanges.reduce((acc, c) => { acc[c.newCategory] = (acc[c.newCategory] || 0) + 1; return acc; }, {})) ? 'New "Transfers" category will be used' : ''})
+                (New &quot;Transfers&quot; category will be used)
               </span>
             )}
           </p>
@@ -351,14 +463,16 @@ const Transactions = () => {
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-emerald-500/30">
             <button
+              type="button"
               onClick={handleCancelRecategorize}
               className="text-xs px-3 py-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
             >
               Cancel
             </button>
             <button
+              type="button"
               onClick={handleRecategorizeConfirm}
-              disabled={recategorizeMutation.isPending}
+              disabled={recategorizeMutation.isPending || previewChanges.length === 0}
               className="text-xs px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-semibold transition-colors disabled:opacity-50"
             >
               Apply Changes
@@ -377,6 +491,7 @@ const Transactions = () => {
             </span>
           </div>
           <button
+            type="button"
             onClick={() => setNeedsReviewOnly(true)}
             className="text-xs px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold border border-amber-500/40 transition-colors shrink-0 cursor-pointer"
           >
@@ -387,14 +502,32 @@ const Transactions = () => {
 
       {/* Category update error */}
       {updateError && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-3">
+        <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-3">
           <span className="flex items-center gap-2">
             <AlertTriangle size={14} />
             {updateError}
           </span>
           <button
+            type="button"
             onClick={() => setUpdateError('')}
             className="font-semibold text-rose-200 hover:text-white"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Successful recategorization / nothing-to-do notice */}
+      {notice && (
+        <div role="status" className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 size={14} />
+            {notice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setNotice('')}
+            className="font-semibold text-emerald-200 hover:text-white"
           >
             Dismiss
           </button>
@@ -415,6 +548,7 @@ const Transactions = () => {
               placeholder="Search description, merchant, or amount..."
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
+              aria-label="Search transactions"
               className="w-full pl-9 pr-4 py-2 bg-slate-900/80 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
             />
           </div>
@@ -455,6 +589,7 @@ const Transactions = () => {
           <span>Showing <strong className="text-white">{filteredTransactions.length}</strong> of {transactions.length} total entries</span>
           {hasActiveFilters && (
             <button
+              type="button"
               onClick={() => {
                 setSearchTerm('');
                 setSelectedCategory('ALL');
@@ -473,8 +608,19 @@ const Transactions = () => {
       <div className="card-obsidian p-0 overflow-hidden">
         {viewType === 'loading' ? (
           <div className="p-12 text-center text-xs font-semibold text-[var(--text-muted)] flex flex-col items-center gap-3">
-            <div className="w-8 h-8 border-3 border-slate-700 border-t-emerald-400 rounded-full animate-spin" />
+            <div className="w-8 h-8 border-[3px] border-slate-700 border-t-emerald-400 rounded-full animate-spin" />
             Loading transaction history...
+          </div>
+        ) : viewType === 'error' ? (
+          <div role="alert" className="p-12 text-center flex flex-col items-center justify-center text-[var(--text-muted)]">
+            <AlertTriangle size={36} className="text-rose-400 mb-3" />
+            <h3 className="text-base font-bold text-slate-200">Could not load your transactions</h3>
+            <p className="text-xs text-slate-400 max-w-sm mt-1 mb-4">
+              {error?.message || 'The server did not respond. Check that the backend is running.'}
+            </p>
+            <button type="button" className="btn-surface text-xs py-2 px-4" onClick={() => refetch()}>
+              Retry
+            </button>
           </div>
         ) : viewType === 'grouped' ? (
           <div className="p-4 space-y-3">
@@ -483,16 +629,14 @@ const Transactions = () => {
               <span className="text-[10px] text-slate-500">{groupedTransactions.length} groups</span>
             </div>
             {groupedTransactions.map((group) => {
-              const isSelected =
-                selectedGroupIds.length === group.transactions.length &&
-                selectedGroupIds.every((id) => group.transactions.some((t) => String(t._id) === id));
+              const selectedCategory = groupCategories[group.counterparty] || '';
               return (
                 <div key={group.counterparty} className="p-3 rounded-xl bg-slate-900/60 border border-slate-800/50">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-white text-sm truncate w-48">{group.counterparty}</span>
                       <span className="text-xs text-slate-500 bg-slate-800/50 px-2 py-0.5 rounded">
-                        {group.count} tx{'s'}
+                        {group.count} transactions
                       </span>
                     </div>
                     <span className="text-xs font-mono-num text-emerald-400">
@@ -501,11 +645,13 @@ const Transactions = () => {
                   </div>
                   <div className="flex items-center gap-3">
                     <select
-                      value={selectedGroupIds.length && isSelected ? selectedGroupCategory : ''}
+                      value={selectedCategory}
                       onChange={(event) => {
-                        const ids = group.transactions.map((t) => String(t._id));
-                        setSelectedGroupIds(ids);
-                        setSelectedGroupCategory(event.target.value);
+                        const value = event.target.value;
+                        setGroupCategories((previous) => ({
+                          ...previous,
+                          [group.counterparty]: value,
+                        }));
                       }}
                       aria-label={`Bulk category for ${group.counterparty}`}
                       className="w-full py-1.5 px-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[10px] text-white outline-none focus:border-emerald-500 cursor-pointer"
@@ -516,10 +662,11 @@ const Transactions = () => {
                       ))}
                     </select>
                     <button
-                      onClick={handleBulkApply}
-                      disabled={bulkMutation.isPending || !selectedGroupCategory || !selectedGroupIds.length}
+                      type="button"
+                      onClick={() => handleBulkApply(group)}
+                      disabled={bulkMutation.isPending || !selectedCategory}
                       className={`px-3 py-1.5 rounded-lg text-[10px] font-semibold transition-all ${
-                        selectedGroupCategory && !bulkMutation.isPending
+                        selectedCategory && !bulkMutation.isPending
                           ? 'bg-emerald-500 hover:bg-emerald-400 text-white'
                           : 'bg-slate-800 text-slate-500 border border-slate-700'
                       }`}
@@ -559,7 +706,7 @@ const Transactions = () => {
                 : 'No entries match your search criteria or filters.'}
             </p>
             {transactions.length === 0 && (
-              <button className="btn-emerald text-xs py-2 px-4" onClick={openUploadModal}>
+              <button type="button" className="btn-emerald text-xs py-2 px-4" onClick={openUploadModal}>
                 <Upload size={14} />
                 Upload Statement
               </button>
@@ -579,76 +726,17 @@ const Transactions = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredTransactions.map((transaction) => {
-                  const amount = Number(transaction.amount) || 0;
-                  const isUpdating =
-                    categoryMutation.isPending &&
-                    categoryMutation.variables?.id === transaction._id;
-                  const categoryOptions =
-                    transaction.category && !CATEGORIES.includes(transaction.category)
-                      ? [...CATEGORIES, transaction.category]
-                      : CATEGORIES;
-
-                  return (
-                    <tr key={transaction._id}>
-                      <td className="whitespace-nowrap font-medium text-slate-400 text-xs">
-                        {new Date(transaction.date).toLocaleDateString('en-US', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </td>
-
-                      <td className="max-w-[280px]">
-                        <p className="font-semibold text-white truncate text-xs" title={transaction.description}>
-                          {transaction.description}
-                        </p>
-                      </td>
-
-                      <td className="whitespace-nowrap font-extrabold text-sm font-mono-num">
-                        {amount >= 0 ? (
-                          <span className="text-emerald-400">+₹{Math.abs(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        ) : (
-                          <span className="text-rose-400">-₹{Math.abs(amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
-                        )}
-                      </td>
-
-                      <td>
-                        <select
-                          value={transaction.category || 'Others'}
-                          onChange={(event) => handleCategoryChange(transaction._id, event.target.value)}
-                          disabled={isUpdating}
-                          aria-label={`Category for ${transaction.description}`}
-                          className="select-pill disabled:opacity-60"
-                        >
-                          {categoryOptions.map((category) => (
-                            <option key={category} value={category}>{category}</option>
-                          ))}
-                        </select>
-                      </td>
-
-                      <td className="whitespace-nowrap">
-                        <span className={`badge-pill text-[11px] ${transaction.categorizationSource === 'ai' ? 'badge-cyan' : 'badge-mint'}`}>
-                          {getSourceLabel(transaction.categorizationSource)}
-                        </span>
-                      </td>
-
-                      <td className="whitespace-nowrap">
-                        <span className={`badge-pill ${transaction.needsReview ? 'badge-amber' : 'badge-mint'}`}>
-                          {transaction.needsReview ? (
-                            <>
-                              <AlertTriangle size={12} /> Needs Review
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle2 size={12} /> {typeof transaction.confidence === 'number' ? `${transaction.confidence}% Confidence` : 'Verified'}
-                            </>
-                          )}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {filteredTransactions.map((transaction) => (
+                  <TransactionRow
+                    key={transaction._id}
+                    transaction={transaction}
+                    isUpdating={
+                      categoryMutation.isPending &&
+                      categoryMutation.variables?.id === transaction._id
+                    }
+                    onCategoryChange={handleCategoryChange}
+                  />
+                ))}
               </tbody>
             </table>
           </div>

@@ -96,8 +96,10 @@ class BaseBankParser:
         formats = [
             "%d.%m.%Y", "%d-%m-%Y", "%d/%m/%Y",
             "%d %b %Y", "%d-%b-%Y", "%d/%b/%Y",
+            "%d %b %y", "%d-%b-%y", "%d/%b/%y",
             "%Y-%m-%d", "%d/%m/%y", "%d-%m-%y", "%d.%m.%y",
-            "%b %d, %Y", "%d %B %Y", "%Y/%m/%d"
+            "%b %d, %Y", "%d %B %Y", "%Y/%m/%d",
+            "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"
         ]
         
         # Clean string slightly
@@ -117,7 +119,7 @@ class BaseBankParser:
         m1 = re.search(r'\b\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b', date_cleaned)
         if m1:
             # Try parsing with format
-            for fmt in ["%d %b %Y", "%d-%b-%Y", "%d %B %Y"]:
+            for fmt in ["%d %b %Y", "%d-%b-%Y", "%d %b %y", "%d-%b-%y", "%d %B %Y"]:
                 try:
                     dt = datetime.strptime(m1.group(0), fmt)
                     return dt.strftime("%Y-%m-%d")
@@ -260,9 +262,10 @@ class BaseBankParser:
                                 tx_type = "credit"
                                 amount_success += 1
                             else:
-                                # Sometimes it's a single column for amount
-                                # Let's see if we missed it or it's 0
-                                pass
+                                # Neither a debit nor a credit value: footer,
+                                # subtotal or blank row. Emitting it as a
+                                # zero-amount debit inflated the ledger.
+                                continue
                                 
                             # Parse Balance
                             balance_val = row[col_mapping["balance"]] if col_mapping["balance"] < len(row) else None

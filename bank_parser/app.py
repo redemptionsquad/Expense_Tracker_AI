@@ -1,4 +1,5 @@
 import os
+import secrets
 import tempfile
 import json
 import re
@@ -46,13 +47,38 @@ app.add_middleware(
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 
+# Upper bound for a single AI provider call. Without it a hung provider holds
+# the worker thread for the SDK default (several minutes) while the Node
+# backend has already given up at 120 s.
+AI_REQUEST_TIMEOUT_SECONDS = int(os.getenv("AI_REQUEST_TIMEOUT_SECONDS", "60"))
+
+
+# The body cap allows for multipart boundaries and the (<=1 MB) category-cache
+# field; the file itself is capped at MAX_UPLOAD_BYTES while it is copied.
+MAX_REQUEST_BYTES = MAX_UPLOAD_BYTES + 2 * 1024 * 1024
+
+
+@app.middleware("http")
+async def cap_request_body(request, call_next):
+    """Reject oversized uploads before Starlette spools them to disk."""
+    length = request.headers.get("content-length")
+    if length and length.isdigit() and int(length) > MAX_REQUEST_BYTES:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(
+            status_code=413,
+            content={"detail": "The uploaded statement is too large (15 MB limit)."},
+        )
+    return await call_next(request)
+
+
 # Optional shared secret for the internal backend -> parser call. When unset,
 # the parser relies on binding to loopback only.
 PARSER_API_KEY = os.getenv("PARSER_API_KEY")
 
 
 def verify_parser_key(x_parser_key: Optional[str] = Header(default=None, alias="X-Parser-Key")):
-    if PARSER_API_KEY and x_parser_key != PARSER_API_KEY:
+    # Constant-time comparison so the key cannot be recovered byte by byte.
+    if PARSER_API_KEY and not secrets.compare_digest(x_parser_key or "", PARSER_API_KEY):
         raise HTTPException(status_code=403, detail="Invalid parser API key.")
 
 
@@ -66,21 +92,60 @@ API_KEYS = {
 
 def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
     def clean_amount(val):
-        if pd.isna(val) or val is None: return 0.0
-        val_str = str(val).strip().lower()
-        if not val_str or val_str == 'nan': return 0.0
-        val_str = re.sub(r'[inr\s,₹a-z]', '', val_str)
-        try:
-            return float(val_str)
-        except:
+        if pd.isna(val) or val is None:
             return 0.0
+        val_str = str(val).strip().lower()
+        if not val_str or val_str == 'nan':
+            return 0.0
+
+        # "500.00 Dr" / "500.00 debit" mean money out; "500.00 Cr" means money
+        # in. Stripping the suffix as garbage (the old behaviour) recorded every
+        # debit as a credit.
+        negative = val_str.endswith(('dr', 'debit'))
+        if negative:
+            val_str = re.sub(r'(dr|debit)$', '', val_str)
+        elif val_str.endswith(('cr', 'credit')):
+            val_str = re.sub(r'(cr|credit)$', '', val_str)
+
+        # Parentheses are accountant notation for a negative number.
+        if val_str.strip().startswith('(') and val_str.strip().endswith(')'):
+            negative = True
+            val_str = val_str.strip()[1:-1]
+
+        # Strip currency prefixes ("Rs. ", "INR ", "₹ ") then separators and
+        # stray letters. The old pattern left the dot in "Rs." behind, which
+        # made the amount unparseable.
+        val_str = re.sub(r'^[^\d\-+(]*', '', val_str)
+        val_str = re.sub(r'[\s,A-Za-z₹$]', '', val_str)
+        try:
+            amount = float(val_str)
+        except (TypeError, ValueError):
+            return 0.0
+        return -abs(amount) if negative else amount
+
+    def header_has(cell: str, keywords: List[str]) -> bool:
+        # Token matching: the old substring test matched "cr" inside
+        # "Description", which sent deposits to the wrong column and made
+        # deposit-only spreadsheets parse as zero transactions. Single words
+        # also match as a prefix ("desc" -> "description") and multi-word
+        # keys match as a phrase ("value date").
+        tokens = set(re.split(r'[^a-z0-9]+', cell))
+        for keyword in keywords:
+            if ' ' in keyword:
+                if keyword in cell:
+                    return True
+            elif keyword in tokens or f"{keyword}s" in tokens:
+                return True
+            elif len(keyword) >= 4 and any(token.startswith(keyword) for token in tokens):
+                return True
+        return False
 
     all_rows = [list(df.columns)] + df.values.tolist()
     
     header_idx = -1
     date_idx, desc_idx, amount_idx, debit_idx, credit_idx, balance_idx = -1, -1, -1, -1, -1, -1
     
-    date_keywords = ['date', 'txn date', 'transaction date', 'value date']
+    date_keywords = ['date', 'txn date', 'transaction date', 'value date', 'date of transaction']
     desc_keywords = ['desc', 'narration', 'particular', 'remark', 'detail', 'payee', 'merchant']
     amount_keywords = ['amount']
     debit_keywords = ['debit', 'dr', 'withdrawal']
@@ -90,17 +155,17 @@ def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
     for i, row in enumerate(all_rows):
         row_strs = [str(cell).lower().strip() for cell in row]
         
-        d_idx = next((j for j, c in enumerate(row_strs) if any(k in c for k in date_keywords)), -1)
-        ds_idx = next((j for j, c in enumerate(row_strs) if any(k in c for k in desc_keywords)), -1)
+        d_idx = next((j for j, c in enumerate(row_strs) if header_has(c, date_keywords)), -1)
+        ds_idx = next((j for j, c in enumerate(row_strs) if header_has(c, desc_keywords)), -1)
         
         if d_idx != -1 and ds_idx != -1:
             header_idx = i
             date_idx = d_idx
             desc_idx = ds_idx
-            amount_idx = next((j for j, c in enumerate(row_strs) if any(k in c for k in amount_keywords) and not any(k in c for k in debit_keywords) and not any(k in c for k in credit_keywords)), -1)
-            debit_idx = next((j for j, c in enumerate(row_strs) if any(k in c for k in debit_keywords)), -1)
-            credit_idx = next((j for j, c in enumerate(row_strs) if any(k in c for k in credit_keywords)), -1)
-            balance_idx = next((j for j, c in enumerate(row_strs) if any(k in c for k in balance_keywords)), -1)
+            amount_idx = next((j for j, c in enumerate(row_strs) if header_has(c, amount_keywords) and not header_has(c, debit_keywords) and not header_has(c, credit_keywords)), -1)
+            debit_idx = next((j for j, c in enumerate(row_strs) if header_has(c, debit_keywords)), -1)
+            credit_idx = next((j for j, c in enumerate(row_strs) if header_has(c, credit_keywords)), -1)
+            balance_idx = next((j for j, c in enumerate(row_strs) if header_has(c, balance_keywords)), -1)
             break
             
     if header_idx == -1:
@@ -108,7 +173,10 @@ def parse_tabular_file(df: pd.DataFrame, bank: str) -> List[Dict[str, Any]]:
         
     def normalize_tabular_date(val: str) -> str:
         s = re.sub(r"\s+", " ", val.strip())
-        for fmt in ("%d-%m-%Y", "%d/%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y/%m/%d", "%d-%m-%y", "%d/%m/%y", "%d %b %Y", "%d-%b-%Y"):
+        for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y/%m/%d",
+                    "%d-%m-%y", "%d/%m/%y", "%d %b %Y", "%d-%b-%Y",
+                    "%d.%m.%Y", "%d.%m.%y", "%d %b %y", "%d-%b-%y",
+                    "%b %d, %Y", "%Y-%m-%d %H:%M:%S"):
             try:
                 return datetime.strptime(s, fmt).strftime("%Y-%m-%d")
             except ValueError:
@@ -308,7 +376,8 @@ Raw text from PDF:
                 messages=[{"role": "user", "content": prompt}],
                 model="deepseek-chat",
                 temperature=0,
-                max_tokens=4096
+                max_tokens=4096,
+                timeout=AI_REQUEST_TIMEOUT_SECONDS,
             )
             res_text = completion.choices[0].message.content.strip()
             parsed = parse_maybe_truncated_json_array(res_text)
@@ -328,7 +397,8 @@ Raw text from PDF:
                 messages=[{"role": "user", "content": prompt}],
                 model="llama-3.3-70b-versatile",
                 temperature=0,
-                max_tokens=4096
+                max_tokens=4096,
+                timeout=AI_REQUEST_TIMEOUT_SECONDS,
             )
             res_text = completion.choices[0].message.content.strip()
             parsed = parse_maybe_truncated_json_array(res_text)
@@ -348,7 +418,8 @@ Raw text from PDF:
                 messages=[{"role": "user", "content": prompt}],
                 model="gpt-4o-mini",
                 temperature=0,
-                max_tokens=4096
+                max_tokens=4096,
+                timeout=AI_REQUEST_TIMEOUT_SECONDS,
             )
             res_text = completion.choices[0].message.content.strip()
             parsed = parse_maybe_truncated_json_array(res_text)
@@ -363,7 +434,10 @@ Raw text from PDF:
         try:
             # pyrefly: ignore [missing-import]
             from google import genai
-            client = genai.Client(api_key=API_KEYS["GEMINI_API_KEY"])
+            client = genai.Client(
+                api_key=API_KEYS["GEMINI_API_KEY"],
+                http_options={"timeout": AI_REQUEST_TIMEOUT_SECONDS * 1000},
+            )
             result = client.models.generate_content(
                 model='gemini-2.5-flash',
                 contents=prompt,
@@ -377,7 +451,10 @@ Raw text from PDF:
             print("Gemini AI parsing failed...", e)
 
     err_details = "; ".join(errors) if errors else "No active API keys found or configured."
-    raise HTTPException(status_code=500, detail=f"All AI fallback endpoints failed to parse PDF. Details: {err_details}")
+    # Provider exceptions can contain account/host details; log them, do not
+    # return them to the caller.
+    print(f"All AI fallback endpoints failed: {err_details}")
+    raise HTTPException(status_code=500, detail="All AI fallback endpoints failed to parse PDF.")
 
 @app.get("/health")
 def health():
@@ -420,7 +497,7 @@ def categorize(request: CategorizeRequest):
 
     _, cache_updates = categorize_transactions_batch(
         tx_list,
-        API_KEYS,
+        API_KEYS if request.use_ai else {},
         cache=user_cache,
         collect_updates=True,
     )
@@ -467,7 +544,15 @@ def parse_statement(
         # This endpoint is deliberately synchronous: FastAPI runs it in a
         # worker thread, so a slow PDF/LLM parse cannot block other requests.
         with os.fdopen(temp_fd, 'wb') as tmp:
-            tmp.write(file.file.read())
+            # Stream in 1 MB chunks and stop at the limit: reading the whole
+            # upload into memory before checking its size let a large file
+            # exhaust RAM/disk first.
+            written = 0
+            for chunk in iter(lambda: file.file.read(1024 * 1024), b""):
+                written += len(chunk)
+                if written > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="The uploaded statement is too large (15 MB limit).")
+                tmp.write(chunk)
 
         if os.path.getsize(temp_path) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="The uploaded statement is too large (15 MB limit).")
@@ -486,17 +571,14 @@ def parse_statement(
                             raw_text += text + "\n"
             except Exception as e:
                 err_type = type(e).__name__
-                err_msg = str(e).lower()
-                if (
-                    "password" in err_msg or 
-                    "encrypt" in err_msg or 
-                    "password" in err_type.lower() or 
-                    "encrypt" in err_type.lower() or
-                    "pdfminer" in err_type.lower() or
-                    err_type in ("PDFPasswordIncorrect", "PDFEncryptionError", "PDFTextExtractionNotAllowed", "PDFException", "PdfminerException")
-                ):
+                # pdfminer wraps the real cause in __context__, so inspect both:
+                # a corrupt (not encrypted) PDF must be a 400, otherwise the UI
+                # keeps asking for a password that cannot help.
+                context_type = type(getattr(e, "__context__", None)).__name__
+                if "password" in err_type.lower() or "password" in context_type.lower():
                     raise HTTPException(status_code=401, detail="PASSWORD_REQUIRED_OR_INCORRECT")
-                raise HTTPException(status_code=400, detail=f"Failed to open PDF file: {err_type} - {str(e)}")
+                print(f"PDF open failed ({err_type}/{context_type}): {e}")
+                raise HTTPException(status_code=400, detail="Could not read this PDF file.")
         else:
             raw_text = "Tabular Data"
 
@@ -514,22 +596,19 @@ def parse_statement(
         parser_used = "regex_parser"
 
         if not is_pdf:
-            if ext == ".csv":
-                try:
+            try:
+                if ext == ".csv":
                     df = pd.read_csv(temp_path, header=None, names=range(30))
-                    transactions = parse_tabular_file(df, bank)
-                    confidence_score = 90.0
-                    parser_used = "tabular_parser"
-                except Exception as e:
-                    print("Tabular parsing failed", e)
-            elif ext in (".xls", ".xlsx"):
-                try:
+                else:
                     df = pd.read_excel(temp_path, header=None, names=range(30))
-                    transactions = parse_tabular_file(df, bank)
-                    confidence_score = 90.0
-                    parser_used = "tabular_parser"
-                except Exception as e:
-                    print("Tabular parsing failed", e)
+                transactions = parse_tabular_file(df, bank)
+                # Confidence is only high when rows were actually extracted.
+                confidence_score = 90.0 if transactions else 0.0
+                parser_used = "tabular_parser"
+            except Exception as e:
+                print("Tabular parsing failed:", repr(e))
+                transactions = []
+                confidence_score = 0.0
 
         # Choose the specific parser
 
@@ -600,16 +679,28 @@ def parse_statement(
                 # Format and normalize AI transactions
                 transactions = []
                 for tx in ai_txs:
-                    amt = float(tx.get("amount", 0.0))
-                    tx_type = tx.get("type", "debit" if amt < 0 else "credit")
+                    if not isinstance(tx, dict):
+                        continue
+                    date_val = tx.get("date")
+                    if not isinstance(date_val, str) or not date_val.strip():
+                        continue
+                    try:
+                        amt = float(tx.get("amount"))
+                        bal = float(tx.get("balance") or 0.0)
+                    except (TypeError, ValueError):
+                        continue
+
+                    tx_type = tx.get("type")
+                    if tx_type not in ("debit", "credit"):
+                        tx_type = "debit" if amt < 0 else "credit"
 
                     transactions.append({
-                        "date": tx.get("date", ""),
-                        "description": tx.get("description", "Unknown"),
-                        "amount": amt,
+                        "date": date_val.strip(),
+                        "description": str(tx.get("description") or "Unknown"),
+                        "amount": round(amt, 2),
                         "type": tx_type,
-                        "balance": float(tx.get("balance", 0.0)),
-                        "reference": tx.get("reference", ""),
+                        "balance": round(bal, 2),
+                        "reference": str(tx.get("reference") or ""),
                         "bank": bank
                     })
 
@@ -630,16 +721,21 @@ def parse_statement(
         # Apply rule-based & AI-based categorization in batch
         final_transactions = []
         for tx in transactions:
+            # .get() defaults: a parser that omits an optional key must not
+            # turn the whole upload into a 500.
             tx_obj = Transaction(
-                date=tx["date"],
-                description=tx["description"],
-                amount=tx["amount"],
-                type=tx["type"],
-                balance=tx["balance"],
-                reference=tx.get("reference", ""),
-                bank=tx["bank"],
+                date=str(tx.get("date") or ""),
+                description=str(tx.get("description") or "Unknown"),
+                amount=round(float(tx.get("amount") or 0.0), 2),
+                type=tx.get("type") if tx.get("type") in ("debit", "credit") else "debit",
+                balance=round(float(tx.get("balance") or 0.0), 2),
+                reference=str(tx.get("reference") or ""),
+                bank=str(tx.get("bank") or bank),
+                merchant_name=str(tx.get("merchant_name") or ""),
+                vpa=str(tx.get("vpa") or ""),
                 category="Others"
             )
+            final_transactions.append(tx_obj)
             final_transactions.append(tx_obj)
 
         # The backend sends the current user's corrections as JSON. The
@@ -662,7 +758,9 @@ def parse_statement(
         final_transactions, cache_updates = categorize_transactions_batch(
             final_transactions,
             API_KEYS,
-            cache=user_cache if category_cache is not None else None,
+            # Always user-scoped: falling back to the shared on-disk cache here
+            # would leak one account's corrections into another's statement.
+            cache=user_cache,
             collect_updates=True,
         )
 

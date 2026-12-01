@@ -27,6 +27,10 @@ const getCookieOptions = () => {
 
 const normalizeEmail = (email) => String(email).trim().toLowerCase();
 
+// Compared against when the email is unknown, so a missing account costs the
+// same bcrypt work as a wrong password (no timing oracle for enumeration).
+const DUMMY_HASH = '$2b$10$euGhtrNY.e/KhEgb7azkwOHZrfj40TOjkfqL2.3z8WDXZPxSbWcFW';
+
 // Generate JWT Token
 const generateToken = (id) => {
   return jwt.sign({ id }, getJwtSecret(), {
@@ -95,7 +99,9 @@ export const loginUser = async (req, res) => {
     const usersCollection = User.getCollection();
     const user = await usersCollection.findOne({ email });
 
-    if (user && (await User.matchPassword(password, user.password))) {
+    const passwordMatches = await User.matchPassword(password, user?.password || DUMMY_HASH);
+
+    if (user && passwordMatches) {
       const token = generateToken(user._id.toString());
       res.cookie(AUTH_COOKIE, token, getCookieOptions());
 
