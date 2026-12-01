@@ -15,11 +15,9 @@ from dotenv import load_dotenv
 
 # Import our components
 from detector import detect_bank
-from models import ParseResponse, Transaction
+from models import ParseResponse, Transaction, CategorizeRequest, CategorizeResponse, CategorizeTransactionResult
 from categorizer import CATEGORIES, categorize_transaction_rules, categorize_transaction_ai, categorize_transactions_batch
 from insights import generate_insights_summary
-
-# Import parsers
 from parsers.icici import ICICIBankParser
 from parsers.indian_bank import IndianBankParser
 from parsers.hdfc import HDFCBankParser
@@ -384,6 +382,60 @@ Raw text from PDF:
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/categorize", response_model=CategorizeResponse, dependencies=[Depends(verify_parser_key)])
+def categorize(request: CategorizeRequest):
+    """
+    Categorize a list of transactions without parsing a file.
+    Accepts { transactions: [{id, description, amount, ...}], category_cache: {...} }
+    and returns per-id categorization results using rules first, AI fallback second.
+    """
+    # Convert input to the dict format expected by categorize_transactions_batch.
+    tx_list = []
+    for t in request.transactions:
+        tx_list.append({
+            "id": t.id,
+            "description": t.description,
+            "amount": t.amount,
+            "type": t.type,
+            "balance": t.balance,
+            "reference": t.reference,
+            "bank": t.bank,
+            "merchant_name": t.merchant_name or "",
+            "vpa": t.vpa or "",
+        })
+
+    # Build user cache from the payload.
+    user_cache = {}
+    if request.category_cache is not None:
+        try:
+            user_cache = {
+                str(description): str(category)
+                for description, category in request.category_cache.items()
+                if description and (category in CATEGORIES or category == 'Others')
+            }
+        except Exception:
+            print("Ignoring malformed category_cache payload for /categorize")
+
+    _, cache_updates = categorize_transactions_batch(
+        tx_list,
+        API_KEYS,
+        cache=user_cache,
+        collect_updates=True,
+    )
+
+    results = []
+    for t in tx_list:
+        results.append(CategorizeTransactionResult(
+            id=t["id"],
+            category=t.get("category", "Others"),
+            confidence=t.get("confidence", 40),
+            needsReview=t.get("needsReview", True),
+            categorizationSource=t.get("categorizationSource", "unknown"),
+        ))
+
+    return CategorizeResponse(results=results, cache_updates=cache_updates)
 
 
 @app.post("/parse", response_model=ParseResponse, dependencies=[Depends(verify_parser_key)])

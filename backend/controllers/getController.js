@@ -11,7 +11,7 @@ const incomeExpression = {
 };
 
 const expenseExpression = {
-  $sum: { $cond: [{ $lt: ['$amount', 0] }, { $abs: '$amount' }, 0] },
+  $sum: { $cond: [{ $and: [{ $lt: ['$amount', 0] }, { $ne: ['$category', 'Transfers'] }] }, { $abs: '$amount' }, 0] },
 };
 
 export const getTransactions = async (req, res) => {
@@ -48,7 +48,7 @@ export const getDashboardData = async (req, res) => {
               },
             ],
             categories: [
-              { $match: { amount: { $lt: 0 } } },
+              { $match: { amount: { $lt: 0 }, category: { $ne: 'Transfers' } } },
               {
                 $group: {
                   _id: '$category',

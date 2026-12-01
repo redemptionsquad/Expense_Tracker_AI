@@ -9,6 +9,7 @@ export const CATEGORIES = [
   'Recharges',
   'Gas',
   'Transfers/Income',
+  'Transfers',
   'Bank Charges',
   'Shopping',
   'Entertainment',

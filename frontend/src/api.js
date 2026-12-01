@@ -73,4 +73,16 @@ export const updateTransactionCategory = (id, category) =>
     body: { category },
   });
 
+export const recategorizeTransactions = ({ mode } = { mode: 'preview' }) =>
+  request('/transactions/recategorize', {
+    method: 'POST',
+    body: { mode },
+  });
+
+export const bulkUpdateTransactionCategory = (ids, category) =>
+  request('/transactions/bulk-category', {
+    method: 'PUT',
+    body: { ids, category },
+  });
+
 export const getDashboardData = ({ signal } = {}) => request('/dashboard', { signal });

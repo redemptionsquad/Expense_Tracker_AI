@@ -11,5 +11,6 @@ test('category list is unique, non-empty, and has a single catch-all', () => {
   assert.ok(CATEGORIES.length > 0);
   assert.equal(CATEGORY_SET.size, CATEGORIES.length);
   assert.ok(CATEGORIES.includes('Others'));
+  assert.ok(CATEGORIES.includes('Transfers'));
   assert.ok(!CATEGORIES.includes('Miscellaneous'));
 });

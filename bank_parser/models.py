@@ -31,3 +31,33 @@ class ParseResponse(BaseModel):
     # The backend persists these in MongoDB; the parser does not write them
     # to a shared file.
     category_cache_updates: Dict[str, str] = Field(default_factory=dict)
+
+
+class CategorizeTransactionInput(BaseModel):
+    id: str
+    description: str
+    amount: float
+    type: str = "debit"
+    merchant_name: Optional[str] = None
+    vpa: Optional[str] = None
+    balance: float = 0.0
+    reference: str = ""
+    bank: str = ""
+
+
+class CategorizeTransactionResult(BaseModel):
+    id: str
+    category: str
+    confidence: int
+    needsReview: bool
+    categorizationSource: str
+
+
+class CategorizeRequest(BaseModel):
+    transactions: List[CategorizeTransactionInput]
+    category_cache: Optional[Dict[str, str]] = None
+
+
+class CategorizeResponse(BaseModel):
+    results: List[CategorizeTransactionResult]
+    cache_updates: Dict[str, str] = Field(default_factory=dict)

@@ -17,6 +17,8 @@ import { registerSchema, loginSchema, updateCategorySchema } from '../validators
 import { uploadStatement } from '../controllers/uploadController.js';
 import { getTransactions, getDashboardData } from '../controllers/getController.js';
 import { updateCategory } from '../controllers/updateController.js';
+import { recategorizeTransactions } from '../controllers/recategorizeController.js';
+import { bulkUpdateCategory } from '../controllers/bulkCategoryController.js';
 
 const router = express.Router();
 
@@ -47,6 +49,8 @@ router.get('/api/dashboard', protect, getDashboardData);
 
 // Protected PUT Routes
 router.put('/api/transaction/:id/category', protect, validate(updateCategorySchema), updateCategory);
+router.post('/api/transactions/recategorize', protect, recategorizeTransactions);
+router.put('/api/transactions/bulk-category', protect, bulkUpdateCategory);
 
 export default router;
 
