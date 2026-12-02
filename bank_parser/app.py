@@ -736,7 +736,6 @@ def parse_statement(
                 category="Others"
             )
             final_transactions.append(tx_obj)
-            final_transactions.append(tx_obj)
 
         # The backend sends the current user's corrections as JSON. The
         # parser must not fall back to the shared on-disk cache for a request
