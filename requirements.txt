@@ -1,0 +1,2 @@
+# Canonical parser dependencies live next to the service.
+-r bank_parser/requirements.txt

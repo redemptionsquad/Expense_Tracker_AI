@@ -5,7 +5,6 @@ export const User = {
   getCollection: () => getDb().collection('users'),
   
   matchPassword: async (enteredPassword, hashedPassword) => {
-    console.log(enteredPassword,"enteredPassword",hashedPassword,"hashedPassword")
     return await bcrypt.compare(enteredPassword, hashedPassword);
   },
 

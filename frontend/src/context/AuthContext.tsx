@@ -1,27 +1,36 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { useContext, useState, useEffect, type ReactNode } from 'react';
+import {
+  getCurrentUser,
+  loginUser,
+  registerUser,
+  logoutUser,
+} from '../api';
+import { AuthContext } from './auth-context';
 import type { AuthContextValue, User } from '../types';
-import { getMe, loginRequest, registerRequest, logoutRequest } from '../api';
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Initialize auth state from the httpOnly cookie on first load.
   useEffect(() => {
     const controller = new AbortController();
 
     const fetchUser = async () => {
       try {
-        const data = await getMe({ signal: controller.signal });
-        setUser(data as User);
+        const data = await getCurrentUser({ signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setUser(data);
       } catch (error) {
+        if (controller.signal.aborted) return;
         const err = error as { name?: string };
         if (err.name !== 'CanceledError' && err.name !== 'AbortError') {
-          console.error('Not authenticated');
+          // A 401 here just means there is no active session.
+          setUser(null);
         }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-      setLoading(false);
     };
 
     void fetchUser();
@@ -32,29 +41,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const login = async (email: string, password: string) => {
-    const data = await loginRequest(email, password);
-    setUser(data as User);
+    const data = await loginUser(email, password);
+    setUser(data);
   };
 
   const register = async (name: string, email: string, password: string) => {
-    const data = await registerRequest(name, email, password);
-    setUser(data as User);
+    const data = await registerUser(name, email, password);
+    setUser(data);
   };
 
   const logout = async () => {
     try {
-      await logoutRequest();
-    } catch (err) {
-      console.error(err);
+      await logoutUser();
+    } catch (error) {
+      console.error('Logout request failed:', (error as Error).message);
+    } finally {
+      setUser(null);
     }
-    setUser(null);
   };
 
-  return (
-    <AuthContext.Provider value={{ user, login, register, logout, loading }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  const value: AuthContextValue = { user, login, register, logout, loading };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = (): AuthContextValue => {

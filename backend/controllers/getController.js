@@ -1,10 +1,29 @@
 import { ObjectId } from 'mongodb';
 import Transaction from '../models/Transaction.js';
 
+const MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const incomeExpression = {
+  $sum: { $cond: [{ $gt: ['$amount', 0] }, '$amount', 0] },
+};
+
+const expenseExpression = {
+  $sum: {
+    $cond: [
+      { $and: [{ $lt: ['$amount', 0] }, { $ne: ['$category', 'Transfers'] }] },
+      { $abs: '$amount' },
+      0,
+    ],
+  },
+};
+
 export const getTransactions = async (req, res) => {
   try {
     const query = { user: new ObjectId(req.user._id) };
-    
+
     // Optional month filtering, e.g., ?month=2023-10
     if (req.query.month && typeof req.query.month === 'string') {
       const [year, month] = req.query.month.split('-').map(Number);
@@ -17,10 +36,12 @@ export const getTransactions = async (req, res) => {
 
     const transactions = await Transaction.getCollection()
       .find(query)
+      .project({ user: 0 })
       .sort({ date: -1 })
       .toArray();
     res.json(transactions);
   } catch (error) {
+    console.error('Failed to fetch transactions:', error.message);
     res.status(500).json({ code: 500, error: 'Failed to fetch transactions' });
   }
 };
@@ -36,92 +57,166 @@ export const clearTransactions = async (req, res) => {
 
 export const getDashboardData = async (req, res) => {
   try {
-    const transactions = await Transaction.getCollection()
-      .find({ user: new ObjectId(req.user._id) })
-      .sort({ date: 1 })
+    const user = new ObjectId(req.user._id);
+
+    // One round trip, computed in MongoDB instead of loading every transaction
+    // into Node. The $match is covered by the { user, date } index.
+    const [result] = await Transaction.getCollection()
+      .aggregate([
+        { $match: { user, date: { $type: 'date' } } },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  totalIncome: incomeExpression,
+                  totalExpense: expenseExpression,
+                },
+              },
+            ],
+            categories: [
+              { $match: { amount: { $lt: 0 }, category: { $ne: 'Transfers' } } },
+              {
+                $group: {
+                  _id: '$category',
+                  value: { $sum: { $abs: '$amount' } },
+                },
+              },
+              { $match: { value: { $gt: 0 } } },
+              { $sort: { value: -1 } },
+            ],
+            daily: [
+              {
+                $group: {
+                  _id: {
+                    year: { $year: '$date' },
+                    month: { $month: '$date' },
+                    day: { $dayOfMonth: '$date' },
+                  },
+                  income: incomeExpression,
+                  expense: expenseExpression,
+                },
+              },
+            ],
+            monthlyCategories: [
+              { $match: { amount: { $lt: 0 }, category: { $ne: 'Transfers' } } },
+              {
+                $group: {
+                  _id: {
+                    year: { $year: '$date' },
+                    month: { $month: '$date' },
+                    category: '$category',
+                  },
+                  value: { $sum: { $abs: '$amount' } },
+                },
+              },
+            ],
+            monthlyCounts: [
+              {
+                $group: {
+                  _id: {
+                    year: { $year: '$date' },
+                    month: { $month: '$date' },
+                  },
+                  transactionCount: { $sum: 1 },
+                },
+              },
+            ],
+          },
+        },
+      ])
       .toArray();
-    
-    let totalIncome = 0;
-    let totalExpense = 0;
-    const overallCategoryMap = {};
-    const monthlyDataMap = {};
 
-    transactions.forEach(t => {
-      const d = new Date(t.date);
-      if (isNaN(d.getTime())) return;
+    const totals = result?.totals?.[0] || { totalIncome: 0, totalExpense: 0 };
 
-      const year = d.getFullYear();
-      const month = d.getMonth() + 1;
-      const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-      const monthName = `${d.toLocaleString('en-US', { month: 'short' })} ${year}`;
+    const categoryData = (result?.categories || []).map((row) => ({
+      name: row._id || 'Others',
+      value: Number(Number(row.value).toFixed(2)),
+    }));
 
-      if (!monthlyDataMap[monthKey]) {
-        monthlyDataMap[monthKey] = {
-          monthKey,
-          name: monthName,
-          year,
-          month,
-          income: 0,
-          expense: 0,
-          categories: {},
-          transactionCount: 0
-        };
-      }
+    const dailyLookup = new Map();
+    for (const row of result?.daily || []) {
+      dailyLookup.set(`${row._id.year}-${row._id.month}-${row._id.day}`, row);
+    }
 
-      const mData = monthlyDataMap[monthKey];
-      mData.transactionCount += 1;
+    const monthlyCategoryMap = {};
+    for (const row of result?.monthlyCategories || []) {
+      const monthKey = `${row._id.year}-${String(row._id.month).padStart(2, '0')}`;
+      if (!monthlyCategoryMap[monthKey]) monthlyCategoryMap[monthKey] = {};
+      const cat = row._id.category || 'Others';
+      monthlyCategoryMap[monthKey][cat] = (monthlyCategoryMap[monthKey][cat] || 0) + row.value;
+    }
 
-      const amount = Number(t.amount) || 0;
-      if (amount > 0) {
-        totalIncome += amount;
-        mData.income += amount;
-      } else {
-        const absAmount = Math.abs(amount);
-        totalExpense += absAmount;
-        mData.expense += absAmount;
+    const monthlyCountMap = {};
+    for (const row of result?.monthlyCounts || []) {
+      const monthKey = `${row._id.year}-${String(row._id.month).padStart(2, '0')}`;
+      monthlyCountMap[monthKey] = row.transactionCount;
+    }
 
-        const category = t.category || 'Others';
-        if (!overallCategoryMap[category]) overallCategoryMap[category] = 0;
-        overallCategoryMap[category] += absAmount;
-
-        if (!mData.categories[category]) mData.categories[category] = 0;
-        mData.categories[category] += absAmount;
-      }
-    });
-
-    const categoryData = Object.keys(overallCategoryMap)
-      .map(name => ({ name, value: Number(overallCategoryMap[name].toFixed(2)) }))
-      .filter(item => item.value > 0)
-      .sort((a, b) => b.value - a.value);
-
-    const sortedMonthKeys = Object.keys(monthlyDataMap).sort();
-
-    const monthlyData = sortedMonthKeys.map(key => {
-      const m = monthlyDataMap[key];
-      const monthCategoryData = Object.keys(m.categories)
-        .map(name => ({ name, value: Number(m.categories[name].toFixed(2)) }))
-        .filter(item => item.value > 0)
-        .sort((a, b) => b.value - a.value);
-
-      return {
-        monthKey: m.monthKey,
-        name: m.name,
-        year: m.year,
-        month: m.month,
-        income: Number(m.income.toFixed(2)),
-        expense: Number(m.expense.toFixed(2)),
-        balance: Number((m.income - m.expense).toFixed(2)),
-        transactionCount: m.transactionCount,
-        categoryData: monthCategoryData
+    // Roll daily buckets up into months
+    const monthlyBuckets = new Map();
+    for (const row of dailyLookup.values()) {
+      const key = `${row._id.year}-${row._id.month}`;
+      const bucket = monthlyBuckets.get(key) || {
+        year: row._id.year,
+        month: row._id.month,
+        income: 0,
+        expense: 0,
       };
-    });
+      bucket.income += row.income || 0;
+      bucket.expense += row.expense || 0;
+      monthlyBuckets.set(key, bucket);
+    }
+
+    const monthlyData = [...monthlyBuckets.values()]
+      .sort((a, b) => a.year - b.year || a.month - b.month)
+      .map((row) => {
+        const monthKey = `${row.year}-${String(row.month).padStart(2, '0')}`;
+        const categories = monthlyCategoryMap[monthKey] || {};
+        const monthCategoryData = Object.keys(categories)
+          .map((name) => ({ name, value: Number(categories[name].toFixed(2)) }))
+          .filter((item) => item.value > 0)
+          .sort((a, b) => b.value - a.value);
+
+        const income = Number(row.income.toFixed(2));
+        const expense = Number(row.expense.toFixed(2));
+
+        return {
+          monthKey,
+          name: `${MONTH_NAMES[row.month - 1]} ${row.year}`,
+          year: row.year,
+          // Keep month zero-based for frontend compatibility with Date#getMonth()
+          month: row.month - 1,
+          income,
+          expense,
+          balance: Number((income - expense).toFixed(2)),
+          transactionCount: monthlyCountMap[monthKey] || 0,
+          categoryData: monthCategoryData,
+        };
+      });
+
+    const dailyData = {};
+    for (const month of monthlyData) {
+      const daysInMonth = new Date(month.year, month.month + 1, 0).getDate();
+      dailyData[month.name] = Array.from({ length: daysInMonth }, (_, index) => {
+        const day = index + 1;
+        const row = dailyLookup.get(`${month.year}-${month.month + 1}-${day}`);
+        return {
+          day,
+          name: `${day} ${month.name}`,
+          income: row?.income || 0,
+          expense: row?.expense || 0,
+        };
+      });
+    }
 
     // Month-over-Month (MoM) comparison
     let comparison = {
       hasComparison: false,
       currentMonth: monthlyData.length > 0 ? monthlyData[monthlyData.length - 1].name : '',
       previousMonth: '',
-      message: 'Upload statements for at least 2 months to unlock Month-over-Month comparison.'
+      message: 'Upload statements for at least 2 months to unlock Month-over-Month comparison.',
     };
 
     if (monthlyData.length >= 2) {
@@ -129,38 +224,43 @@ export const getDashboardData = async (req, res) => {
       const prev = monthlyData[monthlyData.length - 2];
 
       const expenseChange = latest.expense - prev.expense;
-      const expenseChangePct = prev.expense > 0 
-        ? Number(((expenseChange / prev.expense) * 100).toFixed(1))
-        : 0;
+      const expenseChangePct =
+        prev.expense > 0 ? Number(((expenseChange / prev.expense) * 100).toFixed(1)) : 0;
 
       const incomeChange = latest.income - prev.income;
-      const incomeChangePct = prev.income > 0
-        ? Number(((incomeChange / prev.income) * 100).toFixed(1))
-        : 0;
+      const incomeChangePct =
+        prev.income > 0 ? Number(((incomeChange / prev.income) * 100).toFixed(1)) : 0;
 
       const balanceChange = latest.balance - prev.balance;
 
-      const latestCatMap = monthlyDataMap[latest.monthKey].categories;
-      const prevCatMap = monthlyDataMap[prev.monthKey].categories;
-      const allCategories = Array.from(new Set([...Object.keys(latestCatMap), ...Object.keys(prevCatMap)]));
+      const latestCatMap = monthlyCategoryMap[latest.monthKey] || {};
+      const prevCatMap = monthlyCategoryMap[prev.monthKey] || {};
+      const allCategories = Array.from(
+        new Set([...Object.keys(latestCatMap), ...Object.keys(prevCatMap)])
+      );
 
-      const categoryComparison = allCategories.map(cat => {
-        const current = latestCatMap[cat] || 0;
-        const previous = prevCatMap[cat] || 0;
-        const diff = current - previous;
-        const diffPct = previous > 0 
-          ? Number(((diff / previous) * 100).toFixed(1))
-          : (current > 0 ? 100 : 0);
+      const categoryComparison = allCategories
+        .map((cat) => {
+          const current = latestCatMap[cat] || 0;
+          const previous = prevCatMap[cat] || 0;
+          const diff = current - previous;
+          const diffPct =
+            previous > 0
+              ? Number(((diff / previous) * 100).toFixed(1))
+              : current > 0
+                ? 100
+                : 0;
 
-        return {
-          category: cat,
-          current: Number(current.toFixed(2)),
-          previous: Number(previous.toFixed(2)),
-          change: Number(diff.toFixed(2)),
-          changePct: diffPct,
-          increased: diff > 0
-        };
-      }).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+          return {
+            category: cat,
+            current: Number(current.toFixed(2)),
+            previous: Number(previous.toFixed(2)),
+            change: Number(diff.toFixed(2)),
+            changePct: diffPct,
+            increased: diff > 0,
+          };
+        })
+        .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
 
       comparison = {
         hasComparison: true,
@@ -179,21 +279,22 @@ export const getDashboardData = async (req, res) => {
         currentBalance: latest.balance,
         previousBalance: prev.balance,
         balanceChange: Number(balanceChange.toFixed(2)),
-        categoryComparison
+        categoryComparison,
       };
     }
 
     res.status(200).json({
       code: 200,
-      totalIncome: Number(totalIncome.toFixed(2)),
-      totalExpense: Number(totalExpense.toFixed(2)),
+      totalIncome: Number(Number(totals.totalIncome || 0).toFixed(2)),
+      totalExpense: Number(Number(totals.totalExpense || 0).toFixed(2)),
       categoryData,
       monthlyData,
       months: monthlyData,
-      comparison
+      dailyData,
+      comparison,
     });
   } catch (error) {
-    console.error(error);
+    console.error('Failed to load dashboard data:', error.message);
     res.status(500).json({ code: 500, error: 'Failed to load dashboard data' });
   }
 };

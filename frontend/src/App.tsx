@@ -5,10 +5,12 @@ import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
-import UploadModal from './components/UploadModal';
-import type { LayoutOutletContext } from './types';
+import type { ApiError, LayoutOutletContext } from './types';
 import './index.css';
 
+// The upload dialog is only needed after a user action, so keep it (and its
+// dependency tree) out of the initial bundle.
+const UploadModal = lazy(() => import('./components/UploadModal'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Transactions = lazy(() => import('./pages/Transactions'));
 const Login = lazy(() => import('./pages/Login'));
@@ -18,7 +20,14 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: 1,
+      staleTime: 60_000,
+      // Retry transient failures once, but never retry 4xx responses such as
+      // an expired session or a validation error.
+      retry: (failureCount, error) => {
+        const status = (error as ApiError | undefined)?.response?.status;
+        if (status && status < 500) return false;
+        return failureCount < 1;
+      },
     },
   },
 });
@@ -50,11 +59,13 @@ const Layout = () => {
         </main>
       </div>
 
-      <UploadModal
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-        onUploadSuccess={handleUploadSuccess}
-      />
+      <Suspense fallback={null}>
+        <UploadModal
+          isOpen={isUploadOpen}
+          onClose={() => setIsUploadOpen(false)}
+          onUploadSuccess={handleUploadSuccess}
+        />
+      </Suspense>
     </div>
   );
 };

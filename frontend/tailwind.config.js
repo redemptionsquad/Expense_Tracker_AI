@@ -3,6 +3,10 @@ export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      screens: {
+        // Used by the header so the upload label appears on large phones.
+        xs: '480px',
+      },
       colors: {
         // --- Ledger semantic tokens ---
         paper: 'var(--paper)',
