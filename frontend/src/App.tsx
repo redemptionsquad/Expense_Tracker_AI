@@ -1,4 +1,4 @@
-import React, { useState, lazy, Suspense } from 'react';
+import { useState, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Outlet } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Sidebar from './components/Sidebar';
@@ -6,6 +6,7 @@ import Header from './components/Header';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import UploadModal from './components/UploadModal';
+import type { LayoutOutletContext } from './types';
 import './index.css';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -27,27 +28,31 @@ const Layout = () => {
   const [isUploadOpen, setIsUploadOpen] = useState(false);
 
   const handleUploadSuccess = () => {
-    queryClient.invalidateQueries({ queryKey: ['transactions'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+  };
+
+  const outletContext: LayoutOutletContext = {
+    openUploadModal: () => setIsUploadOpen(true),
   };
 
   return (
-    <div className="flex flex-col md:flex-row min-h-screen bg-[var(--bg-canvas)]">
+    <div className="flex min-h-screen flex-col bg-paper md:flex-row">
       <Sidebar isOpen={isMobileMenuOpen} onClose={() => setIsMobileMenuOpen(false)} />
-      
-      <div className="flex-1 flex flex-col min-w-0">
-        <Header 
-          onOpenMobileMenu={() => setIsMobileMenuOpen(true)} 
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           onOpenUpload={() => setIsUploadOpen(true)}
         />
-        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
-          <Outlet context={{ openUploadModal: () => setIsUploadOpen(true) }} />
+        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+          <Outlet context={outletContext} />
         </main>
       </div>
 
-      <UploadModal 
-        isOpen={isUploadOpen} 
-        onClose={() => setIsUploadOpen(false)} 
+      <UploadModal
+        isOpen={isUploadOpen}
+        onClose={() => setIsUploadOpen(false)}
         onUploadSuccess={handleUploadSuccess}
       />
     </div>
@@ -59,17 +64,25 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <Router>
-          <Suspense fallback={
-            <div className="flex flex-col items-center justify-center min-h-screen bg-[var(--bg-canvas)] text-[var(--text-main)] gap-4">
-              <div className="w-10 h-10 border-4 border-slate-700 border-t-[var(--accent-emerald)] rounded-full animate-spin"></div>
-              <p className="text-[var(--text-muted)] font-semibold text-sm">Loading ExpenseAI Workspace...</p>
-            </div>
-          }>
+          <Suspense
+            fallback={
+              <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-paper text-ink">
+                <div className="h-10 w-10 animate-spin rounded-full border-2 border-rule-strong border-t-stamp"></div>
+                <p className="text-sm font-semibold text-ink-soft">Opening your ledger…</p>
+              </div>
+            }
+          >
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<Register />} />
-              
-              <Route element={<ProtectedRoute><Layout /></ProtectedRoute>}>
+
+              <Route
+                element={
+                  <ProtectedRoute>
+                    <Layout />
+                  </ProtectedRoute>
+                }
+              >
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/transactions" element={<Transactions />} />
               </Route>

@@ -11,7 +11,7 @@ import { registerSchema, loginSchema, updateCategorySchema } from '../validators
 
 // Import our modular controllers
 import { uploadStatement } from '../controllers/uploadController.js';
-import { getTransactions, getDashboardData } from '../controllers/getController.js';
+import { getTransactions, getDashboardData, clearTransactions } from '../controllers/getController.js';
 import { updateCategory } from '../controllers/updateController.js';
 
 const router = express.Router();
@@ -33,6 +33,9 @@ router.get('/api/dashboard', protect, getDashboardData);
 
 // Protected PUT Routes
 router.put('/api/transaction/:id/category', protect, validate(updateCategorySchema), updateCategory);
+
+// Protected DELETE Routes
+router.delete('/api/transactions', protect, clearTransactions);
 
 export default router;
 

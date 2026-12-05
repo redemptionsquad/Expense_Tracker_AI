@@ -55,7 +55,7 @@ export const uploadStatement = async (req, res) => {
       const parseResult = await response.json();
       const { bank, transactions, summary, insights } = parseResult;
 
-      // Save transactions to database
+      // Save transactions to database with smart deduplication
       const finalResults = transactions.map(t => ({
         user: new ObjectId(req.user._id),
         date: new Date(t.date),
@@ -70,17 +70,50 @@ export const uploadStatement = async (req, res) => {
       }));
 
       const transactionsCollection = Transaction.getCollection();
-      await transactionsCollection.deleteMany({ user: new ObjectId(req.user._id) });
-      if (finalResults.length > 0) {
-        await transactionsCollection.insertMany(finalResults);
+      
+      // Fetch existing transactions for this user to prevent duplicates
+      const existingTransactions = await transactionsCollection.find(
+        { user: new ObjectId(req.user._id) },
+        { projection: { date: 1, description: 1, amount: 1 } }
+      ).toArray();
+
+      const makeKey = (dateVal, desc, amt) => {
+        const d = new Date(dateVal);
+        const dStr = isNaN(d.getTime()) ? String(dateVal) : d.toISOString().slice(0, 10);
+        const cleanDesc = (desc || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const amtVal = Number(amt).toFixed(2);
+        return `${dStr}|${cleanDesc}|${amtVal}`;
+      };
+
+      const existingKeys = new Set(
+        existingTransactions.map(t => makeKey(t.date, t.description, t.amount))
+      );
+
+      const newTransactions = [];
+      let skippedDuplicates = 0;
+
+      for (const t of finalResults) {
+        const key = makeKey(t.date, t.description, t.amount);
+        if (existingKeys.has(key)) {
+          skippedDuplicates++;
+        } else {
+          existingKeys.add(key);
+          newTransactions.push(t);
+        }
+      }
+
+      if (newTransactions.length > 0) {
+        await transactionsCollection.insertMany(newTransactions);
       }
 
       // Return confirmation message and the parsed data
       return res.status(200).json({ 
         code: 200,
-        message: `Successfully parsed ${finalResults.length} transactions from ${bank}.`,
+        message: `Processed ${finalResults.length} transactions from ${bank}. Added ${newTransactions.length} new records${skippedDuplicates > 0 ? ` (${skippedDuplicates} existing skipped)` : ''}.`,
         bank,
-        transactions: finalResults,
+        addedCount: newTransactions.length,
+        skippedCount: skippedDuplicates,
+        transactions: newTransactions.length > 0 ? newTransactions : finalResults,
         summary,
         insights
       });
