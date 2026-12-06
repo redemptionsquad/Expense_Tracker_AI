@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import Transaction from '../models/Transaction.js';
+import { buildSavingsTips } from '../utils/savingsTips.js';
 
 const MONTH_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -374,16 +375,34 @@ export const getDashboardData = async (req, res) => {
         cycle: 'Monthly',
       }));
 
+    const totalIncome = Number(Number(totals.totalIncome || 0).toFixed(2));
+    const totalExpense = Number(Number(totals.totalExpense || 0).toFixed(2));
+    const latestMonthKey =
+      monthlyData.length > 0 ? monthlyData[monthlyData.length - 1].monthKey : null;
+    const { savingsTips, potentialMonthlySavings, tipProfile } = buildSavingsTips({
+      comparison,
+      categoryData,
+      recurringExpenses,
+      topMerchant,
+      totalIncome,
+      totalExpense,
+      recentDebits,
+      latestMonthKey,
+    });
+
     res.status(200).json({
       code: 200,
-      totalIncome: Number(Number(totals.totalIncome || 0).toFixed(2)),
-      totalExpense: Number(Number(totals.totalExpense || 0).toFixed(2)),
+      totalIncome,
+      totalExpense,
       categoryData,
       monthlyData,
       months: monthlyData,
       dailyData,
       comparison,
       insights,
+      savingsTips,
+      potentialMonthlySavings,
+      tipProfile,
       topMerchant,
       highestCategory,
       recurringExpenses,

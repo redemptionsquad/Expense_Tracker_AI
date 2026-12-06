@@ -50,11 +50,22 @@ export const changePasswordSchema = z.object({
 export const preferencesSchema = z.object({
   body: z.object({
     aiEnabled: z.boolean().optional(),
+    notificationsEnabled: z.boolean().optional(),
     acceptPrivacy: z.boolean().optional(),
   }).refine(
-    (body) => typeof body.aiEnabled === 'boolean' || body.acceptPrivacy === true,
+    (body) =>
+      typeof body.aiEnabled === 'boolean' ||
+      typeof body.notificationsEnabled === 'boolean' ||
+      body.acceptPrivacy === true,
     'No preference changes provided',
   ),
+});
+
+export const pushTokenSchema = z.object({
+  body: z.object({
+    token: z.string({ error: 'Push token is required' }).min(20).max(4096),
+    platform: z.string().max(32).optional(),
+  }),
 });
 
 export const deleteAccountSchema = z.object({

@@ -16,11 +16,13 @@ const publicUser = (user) => ({
   name: user.name,
   email: user.email,
   aiEnabled: user.aiEnabled === true,
+  notificationsEnabled: user.notificationsEnabled !== false,
   privacyAcceptedAt: user.privacyAcceptedAt || null,
   lastUploadAt: user.lastUploadAt || null,
+  hasPushToken: Boolean(user.pushToken),
 });
 
-// @desc    Update privacy / AI preferences
+// @desc    Update privacy / AI / notification preferences
 // @route   PATCH /api/auth/preferences
 export const updatePreferences = async (req, res) => {
   try {
@@ -28,6 +30,9 @@ export const updatePreferences = async (req, res) => {
 
     if (typeof req.body.aiEnabled === 'boolean') {
       updates.aiEnabled = req.body.aiEnabled;
+    }
+    if (typeof req.body.notificationsEnabled === 'boolean') {
+      updates.notificationsEnabled = req.body.notificationsEnabled;
     }
     if (req.body.acceptPrivacy === true) {
       updates.privacyAcceptedAt = new Date();
@@ -51,6 +56,36 @@ export const updatePreferences = async (req, res) => {
   } catch (error) {
     console.error('Failed to update preferences:', error.message);
     return res.status(500).json({ code: 500, error: 'Failed to update preferences' });
+  }
+};
+
+// @desc    Register Expo push token for spend reminders
+// @route   POST /api/auth/push-token
+export const registerPushToken = async (req, res) => {
+  try {
+    const token = String(req.body.token || '').trim();
+    if (!token || token.length < 20 || token.length > 4096) {
+      return res.status(400).json({ code: 400, error: 'Invalid push token' });
+    }
+
+    const users = User.getCollection();
+    await users.updateOne(
+      { _id: new ObjectId(req.user._id) },
+      {
+        $set: {
+          pushToken: token,
+          pushPlatform: String(req.body.platform || 'unknown').slice(0, 32),
+          notificationsEnabled: true,
+          pushTokenUpdatedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    );
+
+    return res.status(200).json({ code: 200, message: 'Push token saved', notificationsEnabled: true });
+  } catch (error) {
+    console.error('Failed to save push token:', error.message);
+    return res.status(500).json({ code: 500, error: 'Failed to save push token' });
   }
 };
 

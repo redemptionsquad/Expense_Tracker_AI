@@ -8,6 +8,7 @@ import multer from 'multer';
 import { registerUser, loginUser, logoutUser, getMe } from '../controllers/authController.js';
 import {
   updatePreferences,
+  registerPushToken,
   forgotPassword,
   resetPassword,
   changePassword,
@@ -27,6 +28,7 @@ import {
   resetPasswordSchema,
   changePasswordSchema,
   preferencesSchema,
+  pushTokenSchema,
   deleteAccountSchema,
 } from '../validators/schemas.js';
 
@@ -82,6 +84,7 @@ router.post('/api/auth/forgot-password', authLimiter, validate(forgotPasswordSch
 router.post('/api/auth/reset-password', authLimiter, validate(resetPasswordSchema), resetPassword);
 router.post('/api/auth/change-password', protect, validate(changePasswordSchema), changePassword);
 router.patch('/api/auth/preferences', protect, validate(preferencesSchema), updatePreferences);
+router.post('/api/auth/push-token', protect, validate(pushTokenSchema), registerPushToken);
 router.delete('/api/auth/account', protect, validate(deleteAccountSchema), deleteAccount);
 
 // Protected POST Routes

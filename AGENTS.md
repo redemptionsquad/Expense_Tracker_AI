@@ -110,6 +110,12 @@ Expense_Tracker_AI/
 │   ├── package.json
 │   └── server.js                     # Express app initialization & event listeners
 │
+├── mobile/                           # Expo React Native app (Play Store target)
+│   ├── App.js                        # Auth + tab navigation + production config gate
+│   ├── app.config.js                 # Env-aware Expo config (HTTPS production guards)
+│   ├── eas.json                      # EAS Android build profiles
+│   └── src/                          # Screens, API client, Ledger theme, Secure Store auth
+│
 └── bank_parser/                      # Python FastAPI Microservice (Port 8001)
     ├── parsers/                      # Bank-specific PDF & tabular parsers
     │   ├── hdfc.py

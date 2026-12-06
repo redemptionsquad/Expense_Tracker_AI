@@ -27,6 +27,12 @@ const getCookieOptions = () => {
 
 const normalizeEmail = (email) => String(email).trim().toLowerCase();
 
+const wantsMobileToken = (req) => {
+  const client = String(req.get('X-Client') || '').toLowerCase();
+  const accept = String(req.get('Accept') || '').toLowerCase();
+  return client === 'mobile' || accept.includes('application/vnd.expenseai.mobile+json');
+};
+
 // Compared against when the email is unknown, so a missing account costs the
 // same bcrypt work as a wrong password (no timing oracle for enumeration).
 const DUMMY_HASH = '$2b$10$euGhtrNY.e/KhEgb7azkwOHZrfj40TOjkfqL2.3z8WDXZPxSbWcFW';
@@ -61,6 +67,7 @@ export const registerUser = async (req, res) => {
       // Privacy-first default: rule-based categorization only until the user
       // explicitly enables AI in Settings.
       aiEnabled: false,
+      notificationsEnabled: true,
       privacyAcceptedAt: req.body.acceptPrivacy === true ? new Date() : null,
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -75,16 +82,22 @@ export const registerUser = async (req, res) => {
     const token = generateToken(result.insertedId.toString());
     res.cookie(AUTH_COOKIE, token, getCookieOptions());
 
-    // The JWT is intentionally not returned in the JSON body. It lives in an
-    // httpOnly cookie so page JavaScript (and any XSS payload) cannot read it.
-    return res.status(201).json({
+    // Web keeps the JWT in an httpOnly cookie. Mobile clients (Expo) cannot
+    // rely on cookies reliably, so they opt in with X-Client: mobile and
+    // receive a Bearer token in the JSON body.
+    const payload = {
       code: 201,
       _id: result.insertedId,
       name: newUser.name,
       email: newUser.email,
       aiEnabled: false,
+      notificationsEnabled: true,
       privacyAcceptedAt: newUser.privacyAcceptedAt,
-    });
+    };
+    if (wantsMobileToken(req)) {
+      payload.token = token;
+    }
+    return res.status(201).json(payload);
   } catch (error) {
     if (error?.code === 11000) {
       return res.status(400).json({ code: 400, error: 'User already exists' });
@@ -111,15 +124,20 @@ export const loginUser = async (req, res) => {
       const token = generateToken(user._id.toString());
       res.cookie(AUTH_COOKIE, token, getCookieOptions());
 
-      return res.status(200).json({
+      const payload = {
         code: 200,
         _id: user._id,
         name: user.name,
         email: user.email,
         aiEnabled: user.aiEnabled === true,
+        notificationsEnabled: user.notificationsEnabled !== false,
         privacyAcceptedAt: user.privacyAcceptedAt || null,
         lastUploadAt: user.lastUploadAt || null,
-      });
+      };
+      if (wantsMobileToken(req)) {
+        payload.token = token;
+      }
+      return res.status(200).json(payload);
     }
 
     return res.status(401).json({ code: 401, error: 'Invalid credentials' });
@@ -140,8 +158,10 @@ export const getMe = async (req, res) => {
       name: req.user.name,
       email: req.user.email,
       aiEnabled: req.user.aiEnabled === true,
+      notificationsEnabled: req.user.notificationsEnabled !== false,
       privacyAcceptedAt: req.user.privacyAcceptedAt || null,
       lastUploadAt: req.user.lastUploadAt || null,
+      hasPushToken: Boolean(req.user.pushToken),
     });
   } catch (error) {
     console.error('Failed to load current user:', error.message);

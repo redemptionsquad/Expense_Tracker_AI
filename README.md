@@ -7,18 +7,21 @@ per-user dashboard with category, monthly, and daily analytics.
 ## Architecture
 
 ```
-frontend (React + Vite, :3000)
-        │  /api proxy in development, VITE_API_URL in production
-        ▼
+frontend (React + Vite, :3000)     mobile (Expo, Play Store target)
+        │  /api proxy / VITE_API_URL         │  Bearer JWT + X-Client: mobile
+        └──────────────────┬────────────────┘
+                           ▼
 backend (Node/Express, :8000)  ── per-user data in MongoDB
         │  internal HTTP, loopback + optional shared secret
         ▼
 bank_parser (FastAPI, :8001)  ── PDF/CSV/Excel extraction, rules, optional LLM
 ```
 
+Mobile app lives in [`mobile/`](./mobile/). See [`mobile/README.md`](./mobile/README.md) for Expo setup and Play Store / EAS notes.
+
 - The browser never talks to the parser directly.
-- Uploads replace the current user's ledger atomically. If parsing fails, the
-  previous statement is left untouched.
+- Uploads **merge** into the user's permanent ledger with deduplication. If
+  parsing fails, existing history is left untouched.
 - Category corrections are stored per user in MongoDB and sent to the parser as
   that user's cache, so one account's corrections never leak into another's.
 
