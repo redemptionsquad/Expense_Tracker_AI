@@ -101,6 +101,34 @@ class NarrationParsingTests(unittest.TestCase):
         self.assertEqual(result["category"], "Food & Dining")
         self.assertEqual(result["categorizationSource"], "merchant_rule")
 
+    def test_upi_swiggy_is_food_not_transfer(self):
+        """Merchant brand inside a UPI narration must beat the UPI catch-all."""
+        tx = {
+            "description": "UPI-SWIGGY-FOOD-ORDER-swiggy@oksbi-123456-UPI",
+            "amount": -320.0,
+        }
+        result = categorize_transaction_with_metadata(tx, -320.0)
+        self.assertEqual(result["category"], "Food & Dining")
+        self.assertEqual(result["categorizationSource"], "merchant_rule")
+
+    def test_upi_amazon_is_shopping_not_transfer(self):
+        tx = {
+            "description": "UPI/DR/998877/AMAZON/HDFC/amazon@apl/UPI",
+            "amount": -1499.0,
+        }
+        result = categorize_transaction_with_metadata(tx, -1499.0)
+        self.assertEqual(result["category"], "Shopping")
+        self.assertEqual(result["categorizationSource"], "merchant_rule")
+
+    def test_upi_uber_is_transport_not_transfer(self):
+        tx = {
+            "description": "UPI-UBER INDIA-uber@icici-445566-UPI",
+            "amount": -210.0,
+        }
+        result = categorize_transaction_with_metadata(tx, -210.0)
+        self.assertEqual(result["category"], "Transport")
+        self.assertEqual(result["categorizationSource"], "merchant_rule")
+
     def test_unknown_debit_goes_to_others(self):
         """A debit with no recognisable signal lands in Others."""
         tx = {"description": "XYZ UNKNOWN MERCHANT 12345", "amount": -99.0}

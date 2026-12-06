@@ -108,58 +108,58 @@ CATEGORIES = {
         'tea', 'coffee', 'dinner', 'lunch', 'breakfast', 'snack',
         'swiggy', 'zomato', 'restaurant', 'cafe', 'mcdonalds',
         'kfc', 'pizza', 'bread omelette', 'biryani', 'hotel',
-        'dominos', 'burger king', 'subway', 'eatclub', 'faasos'
+        'dominos', 'burger king', 'subway', 'eatclub', 'faasos',
+        'starbucks', 'haldiram', 'idli', 'dosa', 'baker', 'bakery',
     ],
     'Groceries': [
         'milk', 'banana', 'blinkit', 'zepto', 'instamart',
         'bigbasket', 'dmart', 'supermarket', 'grocery',
         'vegetable', 'vegetables', 'fruit', 'fresh', 'mart',
-        'reliance fresh', 'more'
+        'reliance fresh', 'more', 'spencer', 'nature basket',
     ],
     'Transport': [
         'metro', 'rapido', 'uber', 'ola', 'auto', 'bus',
-        'train', 'flight', 'irctc', 'makemytrip', 'toll',
+        'train', 'flight', 'irctc', 'toll',
         'namma yatri', 'redbus', 'transport', 'railway',
         'railways', 'indian railways', 'parking',
-        'fastag', 'yatri'
+        'fastag', 'yatri', 'blusmart', 'quick ride',
     ],
     'Fuel': [
         'indian oil', 'hp petrol', 'bharat petroleum',
         'shell', 'petrol', 'diesel', 'fuel', 'fuels',
-        'iocl', 'bpcl', 'hpcl', 'petrol bunk'
+        'iocl', 'bpcl', 'hpcl', 'petrol bunk', 'nayara',
     ],
     'Utilities': [
         'water', 'electricity', 'internet', 'broadband',
-        'bill', 'current bill', 'power bill', 'cable',
-        'bescom', 'tneb', 'eb bill', 'bsnl'
+        'current bill', 'power bill', 'cable',
+        'bescom', 'tneb', 'eb bill', 'bsnl', 'act fibernet',
+        'hathway', 'tata power', 'adani electricity',
     ],
     'Recharges': [
         'recharge', 'jio', 'airtel', 'vodafone idea',
         'vodafone', 'dth', 'tata sky',
-        'sun direct', 'mobile recharge'
+        'sun direct', 'mobile recharge', 'vi prepaid',
     ],
     'Gas': [
-        'gas', 'lpg', 'indane', 'hp gas',
-        'bharat gas', 'pipeline'
+        'lpg', 'indane', 'hp gas',
+        'bharat gas', 'pipeline gas',
     ],
     'Transfers/Income': [
-        'phonepe', 'gpay', 'google pay', 'paytm',
         'salary', 'freelance',
         'deposit', 'refund', 'cashback',
         'reward', 'reward points',
-        'neft', 'imps', 'rtgs',
-        'upi to person', 'upi', 'received'
+        'upi to person', 'received from',
     ],
     'Transfers': [
-        'upi', 'phonepe', 'gpay', 'google pay', 'paytm',
-        'neft', 'imps', 'rtgs',
-        'transfer', 'transfers',
+        'transfer', 'transfers', 'self transfer',
+        'to account', 'a/c transfer',
     ],
     'Bank Charges': [
-        'charge', 'charges', 'service charges',
-        'sms_chgs', 'uncoll chrg', 'fee',
-        'apy', 'gst', 'penalty',
-        'interest', 'processing fee'
+        'service charges',
+        'sms_chgs', 'uncoll chrg',
+        'apy', 'penalty',
+        'processing fee', 'sms charge', 'sms charges',
+        'minimum balance', 'non maintenance',
     ],
     'Shopping': [
         'amazon', 'amazon pay', 'amazon pay later',
@@ -168,102 +168,110 @@ CATEGORIES = {
         'mall', 'clothes', 'apparel',
         'shoes', 'delhivery', 'xerox',
         'jiomart', 'croma', 'vijay sales',
-        'decathlon', 'ikea'
+        'decathlon', 'ikea', 'snapdeal', 'tatacliq',
     ],
     'Entertainment': [
         'pvr', 'inox', 'movie',
         'bookmyshow', 'netflix',
-        'prime', 'spotify',
+        'prime video', 'spotify',
         'hotstar', 'sony liv',
-        'zee5', 'youtube premium'
+        'zee5', 'youtube premium', 'disney',
     ],
     'Medical Expenses': [
         'hospital', 'clinic', 'pharmacy',
         'medicine', 'apollo', 'medical',
         'doctor', 'medplus',
-        '1mg', 'pharmeasy'
+        '1mg', 'pharmeasy', 'practo',
     ],
     'Education': [
         'school', 'college', 'tuition',
         'school fee', 'college fee', 'tuition fee',
         'university', 'course', 'exam',
-        'udemy', 'coursera', 'linkedin',
-        'byjus', 'unacademy'
+        'udemy', 'coursera', 'linkedin learning',
+        'byjus', 'unacademy',
     ],
     'Rent/Housing': [
         'rent', 'maintenance',
         'housing', 'tenant',
-        'brokerage', 'society'
+        'brokerage', 'society maintenance',
     ],
     'Investments': [
         'mutual fund', 'mf ',
         'angel mf', 'sip',
         'stock', 'groww',
         'zerodha', 'upstox',
-        'investment', 'fd',
-        'etmoney', 'zerodha coin'
+        'investment', 'etmoney', 'zerodha coin',
+        'nps contribution',
     ],
     'Insurance': [
         'insurance', 'premium',
-        'lic', 'policy',
+        'lic', 'policybazaar',
         'health insurance',
         'car insurance',
-        'bike insurance'
+        'bike insurance',
     ],
     'Personal Care': [
         'salon', 'spa',
         'haircut', 'beauty',
         'cosmetics', 'grooming',
-        'barber'
+        'barber',
     ],
     'Cash Withdrawal': [
         'nfs/cash', 'cash wdl',
         'cash withdrawal',
         'atm wdl',
-        'atm withdrawal'
+        'atm withdrawal',
     ],
     'Donations': [
         'temple', 'church',
         'mosque', 'donation',
-        'charity', 'ngo'
+        'charity', 'ngo',
     ],
     'Taxes': [
         'income tax',
         'property tax',
         'road tax',
         'challan',
-        'gst payment'
+        'gst payment',
     ],
     'Loans': [
         'loan', 'emi',
         'bajaj finance',
         'home credit',
-        'loan repayment'
+        'loan repayment',
     ],
     'Travel': [
         'resort', 'lodge', 'stay', 'hostel',
         'oyo', 'booking.com', 'airbnb',
-        'goibibo', 'makemytrip', 'agoda', 'trivago'
+        'goibibo', 'makemytrip', 'agoda', 'trivago',
     ],
     'Pets': [
         'pet', 'dog',
         'cat', 'veterinary',
-        'pet food'
+        'pet food',
     ],
 }
 
-TRANSACTION_TYPE_RULES = [
+# Narrow, high-confidence type agents. Merchant brands are handled later so
+# "UPI-SWIGGY" becomes Food, not Transfers.
+SPECIFIC_TYPE_RULES = [
     (r'\b(nfs/cash|cash wdl|cash withdrawal|atm wdl|atm withdrawal)\b', 'Cash Withdrawal'),
     (r'\b(nwd|atw)\b', 'Cash Withdrawal'),
+    (r'\b(salary|credit interest)\b', 'Transfers/Income'),
+    (r'\b(sms_chgs|uncoll chrg|processing fee|minimum balance|non maintenance|sms charge)\b', 'Bank Charges'),
+    (r'\b(emi|loan repayment|bajaj finance|home credit)\b', 'Loans'),
+]
+
+# Only used after merchant rules miss. Generic rails like UPI/NEFT alone are
+# not enough to know the spend category.
+GENERIC_TRANSFER_RULES = [
     (r'\b(neft|imps|rtgs)\b', 'Transfers/Income'),
     (r'\b(upi|upi/dr|upi/cr|phonepe|gpay|google pay|paytm)\b', 'Transfers/Income'),
-    (r'\b(salary|credit interest|refund|cashback|reward)\b', 'Transfers/Income'),
-    (r'\b(charge|charges|fee|gst|penalty|interest|processing fee)\b', 'Bank Charges'),
-    (r'\b(emi|loan)\b', 'Loans'),
-    (r'\b(pos|debit card|card purchase|visa|mastercard)\b', 'Shopping'),
-    (r'\b(petrol|diesel|fuel|iocl|hpcl|bpcl|shell)\b', 'Fuel'),
-    (r'\b(airtel|jio|vi|recharge)\b', 'Recharges'),
+    (r'\b(transfer|self transfer)\b', 'Transfers/Income'),
 ]
+
+# Backwards-compatible alias used by older imports/tests.
+TRANSACTION_TYPE_RULES = SPECIFIC_TYPE_RULES + GENERIC_TRANSFER_RULES
 
 # Precompile everything once at import time instead of re.search()-ing raw
 # strings on every single transaction — matters once you're processing
@@ -272,9 +280,15 @@ _CATEGORY_PATTERNS = {
     cat: [re.compile(r'\b' + re.escape(k.lower()) + r'\b') for k in kws]
     for cat, kws in CATEGORIES.items()
 }
-_TRANSACTION_TYPE_RULES_COMPILED = [
-    (re.compile(p), c) for p, c in TRANSACTION_TYPE_RULES
+_SPECIFIC_TYPE_RULES_COMPILED = [
+    (re.compile(p), c) for p, c in SPECIFIC_TYPE_RULES
 ]
+_GENERIC_TRANSFER_RULES_COMPILED = [
+    (re.compile(p), c) for p, c in GENERIC_TRANSFER_RULES
+]
+_TRANSACTION_TYPE_RULES_COMPILED = (
+    _SPECIFIC_TYPE_RULES_COMPILED + _GENERIC_TRANSFER_RULES_COMPILED
+)
 _CASH_WITHDRAWAL_PATTERN = re.compile(
     r'\b(nfs/cash|cash wdl|cash withdrawal|atm wdl|atm withdrawal)\b'
 )
@@ -406,31 +420,38 @@ def categorize_transaction_with_metadata(tx: any, amount: Optional[float] = None
         except Exception:
             pass
 
-    # Transaction-type rules are checked before keyword patterns so that
-    # narration-format signals (UPI / NEFT / NWD) take priority over generic
-    # keyword matches.
-    for pattern, category in _TRANSACTION_TYPE_RULES_COMPILED:
+    # Agent 1: narrow transaction-type signals (ATM, salary, EMI, bank fees).
+    for pattern, category in _SPECIFIC_TYPE_RULES_COMPILED:
         if pattern.search(search_str):
             if category == 'Transfers/Income':
-                # Credits stay in Transfers/Income; outgoing debits go to the
-                # new dedicated Transfers bucket.
-                return category_result('Transfers' if is_debit else 'Transfers/Income', 95, 'transaction_type')
+                return category_result(
+                    'Transfers' if is_debit else 'Transfers/Income',
+                    95,
+                    'transaction_type',
+                )
             return category_result(category, 95, 'transaction_type')
 
-    # Category keyword patterns.
+    # Agent 2: merchant / brand dictionary. Must run BEFORE generic UPI/NEFT
+    # catch-alls, otherwise every Swiggy/Amazon UPI becomes "Transfers".
     for category, patterns in _CATEGORY_PATTERNS.items():
-        if category == 'Transfers/Income' and is_debit:
-            # Debits never land in Transfers/Income via keyword rules.
-            continue
-        if category == 'Transfers' and not is_debit:
-            # Credits never land in Transfers via keyword rules.
+        if category in ('Transfers/Income', 'Transfers'):
             continue
         for pattern in patterns:
             if pattern.search(search_str):
                 return category_result(category, 90, 'merchant_rule')
 
-    # A debit that matched no rule falls to Others (low confidence, flagged
-    # for review). A credit that matched nothing stays Others too.
+    # Agent 3: generic payment rails with no recognised merchant.
+    for pattern, category in _GENERIC_TRANSFER_RULES_COMPILED:
+        if pattern.search(search_str):
+            if category == 'Transfers/Income':
+                return category_result(
+                    'Transfers' if is_debit else 'Transfers/Income',
+                    85,
+                    'transaction_type',
+                )
+            return category_result(category, 85, 'transaction_type')
+
+    # Agent 4: unknown. Leave for review / optional AI only when enabled.
     return category_result('Others', 40, 'unknown')
 
 
@@ -659,7 +680,9 @@ def categorize_transactions_batch(
         result = categorize_transaction_with_metadata(tx, amt_val, cache)
         apply_category_metadata(tx, result)
 
-        if amt_val < 0 and result.get("confidence", 0) < 80:
+        # Optional AI only for true unknowns. Merchant/transfer/ATM rules are
+        # free and must not trigger paid LLM calls.
+        if amt_val < 0 and result.get("categorizationSource") == "unknown":
             pending.append({
                 "id": i,
                 "tx": tx,
