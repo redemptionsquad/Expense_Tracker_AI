@@ -45,8 +45,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(data);
   };
 
-  const register = async (name: string, email: string, password: string) => {
-    const data = await registerUser(name, email, password);
+  const register = async (
+    name: string,
+    email: string,
+    password: string,
+    acceptPrivacy = false,
+  ) => {
+    const data = await registerUser(name, email, password, acceptPrivacy);
     setUser(data);
   };
 
@@ -60,7 +65,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  const value: AuthContextValue = { user, login, register, logout, loading };
+  const refreshUser = async () => {
+    const data = await getCurrentUser();
+    setUser(data);
+  };
+
+  const value: AuthContextValue = {
+    user,
+    login,
+    register,
+    logout,
+    loading,
+    refreshUser,
+    setUser,
+  };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

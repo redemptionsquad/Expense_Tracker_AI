@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Receipt, LogOut, X, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, Receipt, LogOut, X, ShieldCheck, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 interface SidebarProps {
@@ -89,15 +89,30 @@ const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
               <Receipt size={17} />
               <span>Ledger</span>
             </NavLink>
+
+            <NavLink
+              to="/settings"
+              onClick={onClose}
+              className={({ isActive }) =>
+                `flex items-center gap-2.5 rounded-[5px] px-3 py-2 text-sm font-semibold transition-colors ${
+                  isActive
+                    ? 'border-l-2 border-stamp bg-paper-sunken text-ink'
+                    : 'border-l-2 border-transparent text-ink-soft hover:bg-paper-sunken hover:text-ink'
+                }`
+              }
+            >
+              <Settings size={17} />
+              <span>Settings</span>
+            </NavLink>
           </nav>
 
           <div className="rounded-[5px] border border-rule bg-paper p-3">
             <div className="mb-1 flex items-center gap-1.5 font-display text-xs font-bold text-ink">
               <ShieldCheck size={14} className="text-credit" />
-              <span>Parser</span>
+              <span>Privacy first</span>
             </div>
             <p className="text-[11px] leading-relaxed text-ink-soft">
-              CSV & PDF statements are extracted by rules first, then AI for anything unclear.
+              Uploads merge forever. AI is off unless you enable it in Settings.
             </p>
           </div>
         </div>

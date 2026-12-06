@@ -283,6 +283,97 @@ export const getDashboardData = async (req, res) => {
       };
     }
 
+    // Lightweight rule-based insights + recurring detection from recent debits.
+    const recentDebits = await Transaction.getCollection()
+      .find({
+        user,
+        amount: { $lt: 0 },
+        category: { $ne: 'Transfers' },
+      })
+      .project({ description: 1, amount: 1, category: 1, date: 1 })
+      .sort({ date: -1 })
+      .limit(400)
+      .toArray();
+
+    const merchantSpend = new Map();
+    const recurringCandidates = new Map();
+
+    for (const row of recentDebits) {
+      const amount = Math.abs(Number(row.amount) || 0);
+      const category = row.category || 'Others';
+      const rawName = String(row.description || 'Unknown').trim();
+      const merchant = rawName.split(/[-\/|]/)[0].trim().slice(0, 40) || 'Unknown';
+      merchantSpend.set(merchant, (merchantSpend.get(merchant) || 0) + amount);
+
+      const bucketKey = `${merchant.toLowerCase()}|${amount.toFixed(0)}|${category}`;
+      const entry = recurringCandidates.get(bucketKey) || {
+        name: merchant,
+        amount,
+        category,
+        count: 0,
+        dates: [],
+      };
+      entry.count += 1;
+      entry.dates.push(row.date);
+      recurringCandidates.set(bucketKey, entry);
+    }
+
+    const topMerchantEntry = [...merchantSpend.entries()].sort((a, b) => b[1] - a[1])[0];
+    const topMerchant = topMerchantEntry
+      ? { name: topMerchantEntry[0], amount: Number(topMerchantEntry[1].toFixed(2)) }
+      : null;
+    const highestCategory = categoryData[0]
+      ? { name: categoryData[0].name, value: categoryData[0].value }
+      : null;
+
+    const insights = [];
+    if (highestCategory) {
+      insights.push({
+        type: 'info',
+        title: `${highestCategory.name} leads spending`,
+        message: `${highestCategory.name} is your largest category at ₹${highestCategory.value.toLocaleString('en-IN')}.`,
+      });
+    }
+    if (topMerchant) {
+      insights.push({
+        type: 'warning',
+        title: `Top merchant: ${topMerchant.name}`,
+        message: `About ₹${topMerchant.amount.toLocaleString('en-IN')} went to ${topMerchant.name} in recent activity.`,
+      });
+    }
+    if (comparison.hasComparison && (comparison.expenseChange || 0) > 0) {
+      insights.push({
+        type: 'danger',
+        title: 'Spending rose month over month',
+        message: `Expenses are up ${comparison.expenseChangePct}% versus ${comparison.previousMonth}.`,
+      });
+    } else if (comparison.hasComparison && (comparison.expenseChange || 0) < 0) {
+      insights.push({
+        type: 'success',
+        title: 'Spending improved',
+        message: `Expenses are down ${Math.abs(comparison.expenseChangePct)}% versus ${comparison.previousMonth}.`,
+      });
+    }
+    if (insights.length === 0 && monthlyData.length === 0) {
+      insights.push({
+        type: 'info',
+        title: 'Import your first statement',
+        message: 'Upload a bank PDF or CSV to unlock insights, budgets, and month comparisons.',
+      });
+    }
+
+    const recurringExpenses = [...recurringCandidates.values()]
+      .filter((item) => item.count >= 2)
+      .sort((a, b) => b.count - a.count || b.amount - a.amount)
+      .slice(0, 6)
+      .map((item, index) => ({
+        id: `recurring-${index}`,
+        name: item.name,
+        amount: Number(item.amount.toFixed(2)),
+        category: item.category,
+        cycle: 'Monthly',
+      }));
+
     res.status(200).json({
       code: 200,
       totalIncome: Number(Number(totals.totalIncome || 0).toFixed(2)),
@@ -292,6 +383,10 @@ export const getDashboardData = async (req, res) => {
       months: monthlyData,
       dailyData,
       comparison,
+      insights,
+      topMerchant,
+      highestCategory,
+      recurringExpenses,
     });
   } catch (error) {
     console.error('Failed to load dashboard data:', error.message);

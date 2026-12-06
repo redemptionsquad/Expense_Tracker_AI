@@ -8,6 +8,7 @@ const Register = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -23,9 +24,17 @@ const Register = () => {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!acceptPrivacy) {
+      setError('Please accept the privacy notice to create an account.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
     setIsLoading(true);
     try {
-      await register(name, email, password);
+      await register(name, email, password, acceptPrivacy);
       navigate('/');
     } catch (err) {
       if (err instanceof ApiError) {
@@ -151,6 +160,19 @@ const Register = () => {
                 </button>
               </div>
             </div>
+
+            <label className="flex items-start gap-2 rounded-[5px] border border-rule bg-paper px-3 py-2.5 text-[11px] leading-relaxed text-ink-soft">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={acceptPrivacy}
+                onChange={(e) => setAcceptPrivacy(e.target.checked)}
+              />
+              <span>
+                I understand statements stay in my account, AI is off by default, and optional AI may
+                send merchant text to LLM providers only when I turn it on in Settings.
+              </span>
+            </label>
 
             <button
               type="submit"

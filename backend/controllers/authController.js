@@ -58,6 +58,10 @@ export const registerUser = async (req, res) => {
       name: String(name).trim(),
       email,
       password: hashedPassword,
+      // Privacy-first default: rule-based categorization only until the user
+      // explicitly enables AI in Settings.
+      aiEnabled: false,
+      privacyAcceptedAt: req.body.acceptPrivacy === true ? new Date() : null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -78,6 +82,8 @@ export const registerUser = async (req, res) => {
       _id: result.insertedId,
       name: newUser.name,
       email: newUser.email,
+      aiEnabled: false,
+      privacyAcceptedAt: newUser.privacyAcceptedAt,
     });
   } catch (error) {
     if (error?.code === 11000) {
@@ -110,6 +116,9 @@ export const loginUser = async (req, res) => {
         _id: user._id,
         name: user.name,
         email: user.email,
+        aiEnabled: user.aiEnabled === true,
+        privacyAcceptedAt: user.privacyAcceptedAt || null,
+        lastUploadAt: user.lastUploadAt || null,
       });
     }
 
@@ -125,7 +134,15 @@ export const loginUser = async (req, res) => {
 // @access  Private
 export const getMe = async (req, res) => {
   try {
-    res.status(200).json({ code: 200, ...req.user });
+    res.status(200).json({
+      code: 200,
+      _id: req.user._id,
+      name: req.user.name,
+      email: req.user.email,
+      aiEnabled: req.user.aiEnabled === true,
+      privacyAcceptedAt: req.user.privacyAcceptedAt || null,
+      lastUploadAt: req.user.lastUploadAt || null,
+    });
   } catch (error) {
     console.error('Failed to load current user:', error.message);
     res.status(500).json({ code: 500, error: 'Server error' });

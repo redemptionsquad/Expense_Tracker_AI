@@ -522,6 +522,7 @@ def parse_statement(
     file: UploadFile = File(...),
     password: Optional[str] = Form(None),
     category_cache: Optional[str] = Form(None),
+    enable_ai: Optional[str] = Form("true"),
 ):
     """
     Parses a bank statement PDF, CSV, or Excel file.
@@ -676,8 +677,11 @@ def parse_statement(
                 except Exception:
                     pass
 
+        ai_allowed = str(enable_ai or "true").strip().lower() not in ("0", "false", "no", "off")
+        active_api_keys = API_KEYS if ai_allowed else {}
+
         # 3. AI Fallback: Use AI if bank is unsupported, or if confidence score is still below 80
-        if (bank == "UNSUPPORTED" or confidence_score < 80) and is_pdf:
+        if ai_allowed and (bank == "UNSUPPORTED" or confidence_score < 80) and is_pdf:
             print(f"Proceeding with AI Fallback. Reason: Bank={bank}, Confidence={confidence_score}%")
             try:
                 ai_txs = parse_pdf_via_ai(raw_text, bank)
@@ -762,7 +766,7 @@ def parse_statement(
 
         final_transactions, cache_updates = categorize_transactions_batch(
             final_transactions,
-            API_KEYS,
+            active_api_keys,
             # Always user-scoped: falling back to the shared on-disk cache here
             # would leak one account's corrections into another's statement.
             cache=user_cache,
@@ -770,7 +774,10 @@ def parse_statement(
         )
 
         # Generate summary and conversational insights
-        insights_res = generate_insights_summary([t.model_dump() for t in final_transactions], API_KEYS)
+        insights_res = generate_insights_summary(
+            [t.model_dump() for t in final_transactions],
+            active_api_keys,
+        )
         
         response = ParseResponse(
             bank=bank,

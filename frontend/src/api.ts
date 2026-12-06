@@ -66,8 +66,16 @@ export const loginUser = (email: string, password: string) =>
 
 export const loginRequest = loginUser;
 
-export const registerUser = (name: string, email: string, password: string) =>
-  request<User>('/auth/register', { method: 'POST', body: { name, email, password } });
+export const registerUser = (
+  name: string,
+  email: string,
+  password: string,
+  acceptPrivacy = false,
+) =>
+  request<User>('/auth/register', {
+    method: 'POST',
+    body: { name, email, password, acceptPrivacy },
+  });
 
 export const registerRequest = registerUser;
 
@@ -75,13 +83,60 @@ export const logoutUser = () => request('/auth/logout', { method: 'POST' });
 
 export const logoutRequest = logoutUser;
 
+export const forgotPassword = (email: string) =>
+  request<{ code: number; message: string; resetToken?: string; resetPath?: string }>(
+    '/auth/forgot-password',
+    { method: 'POST', body: { email } },
+  );
+
+export const resetPassword = (token: string, password: string) =>
+  request<{ code: number; message: string }>('/auth/reset-password', {
+    method: 'POST',
+    body: { token, password },
+  });
+
+export const changePassword = (currentPassword: string, newPassword: string) =>
+  request<{ code: number; message: string }>('/auth/change-password', {
+    method: 'POST',
+    body: { currentPassword, newPassword },
+  });
+
+export const updatePreferences = (body: { aiEnabled?: boolean; acceptPrivacy?: boolean }) =>
+  request<User>('/auth/preferences', { method: 'PATCH', body });
+
+export const deleteAccount = (password: string) =>
+  request<{ code: number; message: string }>('/auth/account', {
+    method: 'DELETE',
+    body: { password },
+  });
+
+export const exportTransactionsCsv = async () => {
+  const response = await fetch(`${API_URL}/transactions/export`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(data.error || 'Export failed', response.status, data);
+  }
+  return response.blob();
+};
+
 export const uploadStatement = (file: File, password?: string) => {
   const formData = new FormData();
   formData.append('file', file);
   if (password) {
     formData.append('password', password);
   }
-  return request('/upload-statement', { method: 'POST', body: formData });
+  return request<{
+    code: number;
+    message: string;
+    bank?: string;
+    addedCount?: number;
+    skippedCount?: number;
+    transactionCount?: number;
+  }>('/upload-statement', { method: 'POST', body: formData });
 };
 
 export const getTransactions = (params?: { month?: string; signal?: AbortSignal }) => {

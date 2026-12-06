@@ -6,12 +6,29 @@ import multer from 'multer';
 
 // Import auth and middleware
 import { registerUser, loginUser, logoutUser, getMe } from '../controllers/authController.js';
+import {
+  updatePreferences,
+  forgotPassword,
+  resetPassword,
+  changePassword,
+  exportTransactions,
+  deleteAccount,
+} from '../controllers/accountController.js';
 import { protect } from '../middleware/authMiddleware.js';
 import { validate } from '../middleware/validate.js';
 import { authLimiter, uploadLimiter, recategorizeLimiter } from '../middleware/rateLimit.js';
 
 // Import schemas
-import { registerSchema, loginSchema, updateCategorySchema } from '../validators/schemas.js';
+import {
+  registerSchema,
+  loginSchema,
+  updateCategorySchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  changePasswordSchema,
+  preferencesSchema,
+  deleteAccountSchema,
+} from '../validators/schemas.js';
 
 // Import our modular controllers
 import { uploadStatement } from '../controllers/uploadController.js';
@@ -61,12 +78,18 @@ router.post('/api/auth/register', authLimiter, validate(registerSchema), registe
 router.post('/api/auth/login', authLimiter, validate(loginSchema), loginUser);
 router.post('/api/auth/logout', logoutUser);
 router.get('/api/auth/me', protect, getMe);
+router.post('/api/auth/forgot-password', authLimiter, validate(forgotPasswordSchema), forgotPassword);
+router.post('/api/auth/reset-password', authLimiter, validate(resetPasswordSchema), resetPassword);
+router.post('/api/auth/change-password', protect, validate(changePasswordSchema), changePassword);
+router.patch('/api/auth/preferences', protect, validate(preferencesSchema), updatePreferences);
+router.delete('/api/auth/account', protect, validate(deleteAccountSchema), deleteAccount);
 
 // Protected POST Routes
 router.post('/api/upload-statement', protect, uploadLimiter, upload.single('file'), uploadStatement);
 
 // Protected GET Routes
 router.get('/api/transactions', protect, getTransactions);
+router.get('/api/transactions/export', protect, exportTransactions);
 router.get('/api/dashboard', protect, getDashboardData);
 
 // Protected PUT Routes

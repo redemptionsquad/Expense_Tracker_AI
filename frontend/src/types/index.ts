@@ -4,6 +4,9 @@ export interface User {
   email: string;
   token?: string;
   code?: number;
+  aiEnabled?: boolean;
+  privacyAcceptedAt?: string | null;
+  lastUploadAt?: string | null;
 }
 
 export interface Transaction {
@@ -71,6 +74,10 @@ export interface DashboardData {
   monthlyData: MonthlyDatum[];
   months?: MonthlyDatum[];
   comparison?: MonthComparison;
+  insights?: InsightItem[];
+  topMerchant?: { name: string; amount: number } | null;
+  highestCategory?: { name: string; value: number } | null;
+  recurringExpenses?: RecurringItem[];
 }
 
 export interface ApiErrorBody {
@@ -94,8 +101,10 @@ export interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (name: string, email: string, password: string, acceptPrivacy?: boolean) => Promise<void>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+  setUser: (user: User | null) => void;
 }
 
 export interface LayoutOutletContext {

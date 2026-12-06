@@ -31,7 +31,10 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess }: UploadModalProps) => 
   const uploadMutation = useMutation({
     mutationFn: ({ file, password }: { file: File; password: string }) =>
       uploadStatement(file, password),
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result?.message) {
+        window.sessionStorage.setItem('expenseai_last_upload_message', result.message);
+      }
       onUploadSuccess();
       onClose();
     },
@@ -53,16 +56,22 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess }: UploadModalProps) => 
 
   const validateAndSetFile = (selectedFile: File | undefined) => {
     if (!selectedFile) return;
-    const isCsvOrPdf =
+    const lower = selectedFile.name.toLowerCase();
+    const isSupported =
       selectedFile.type === 'text/csv' ||
       selectedFile.type === 'application/pdf' ||
-      selectedFile.name.endsWith('.csv') ||
-      selectedFile.name.endsWith('.pdf');
+      selectedFile.type === 'application/vnd.ms-excel' ||
+      selectedFile.type ===
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      lower.endsWith('.csv') ||
+      lower.endsWith('.pdf') ||
+      lower.endsWith('.xls') ||
+      lower.endsWith('.xlsx');
 
-    if (isCsvOrPdf) {
+    if (isSupported) {
       setFile(selectedFile);
       setPassword('');
-      setPasswordRequired(selectedFile.name.endsWith('.pdf'));
+      setPasswordRequired(lower.endsWith('.pdf'));
       setShowPassword(false);
       setError('');
     } else {
@@ -70,7 +79,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess }: UploadModalProps) => 
       setPassword('');
       setPasswordRequired(false);
       setShowPassword(false);
-      setError('That file type is not supported. Upload a CSV or PDF statement.');
+      setError('That file type is not supported. Upload a CSV, PDF, or Excel statement.');
     }
   };
 
@@ -121,8 +130,12 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess }: UploadModalProps) => 
           </div>
           <div>
             <h3 className="font-display text-lg font-bold tracking-tight text-ink">Import a statement</h3>
-            <p className="text-xs text-ink-soft">CSV or PDF, from any major bank.</p>
+            <p className="text-xs text-ink-soft">New rows are merged into your permanent ledger. Duplicates are skipped.</p>
           </div>
+        </div>
+
+        <div className="mb-4 rounded-[5px] border border-stamp/20 bg-stamp/5 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
+          Supported banks: HDFC, ICICI, SBI, Indian Bank, Axis, Kotak. Formats: PDF, CSV, XLS, XLSX.
         </div>
 
         {error && (
@@ -146,7 +159,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess }: UploadModalProps) => 
         >
           <input
             type="file"
-            accept=".csv,.pdf"
+            accept=".csv,.pdf,.xls,.xlsx"
             onChange={handleFileChange}
             className="hidden"
             id="file-upload"
@@ -169,7 +182,7 @@ const UploadModal = ({ isOpen, onClose, onUploadSuccess }: UploadModalProps) => 
               <div className="flex flex-col items-center gap-2">
                 <UploadCloud size={28} className="text-ink-faint" />
                 <p className="text-xs font-bold text-ink">Click to choose, or drop a statement here</p>
-                <p className="text-[11px] text-ink-faint">ICICI, HDFC, SBI, Axis, Indian Bank. PDF or CSV.</p>
+                <p className="text-[11px] text-ink-faint">HDFC, ICICI, SBI, Axis, Indian Bank, Kotak. PDF, CSV, or Excel.</p>
               </div>
             )}
           </label>

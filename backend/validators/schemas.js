@@ -11,7 +11,7 @@ const email = z
 
 const password = z
   .string({ error: 'Password is required' })
-  .min(6, 'Password must be at least 6 characters')
+  .min(8, 'Password must be at least 8 characters')
   // bcrypt only hashes the first 72 bytes, so longer passwords were silently
   // truncated (two different long passwords authenticated the same hash).
   .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must be at most 72 bytes');
@@ -25,6 +25,41 @@ export const registerSchema = z.object({
       .max(80, 'Name must be at most 80 characters'),
     email,
     password,
+    acceptPrivacy: z.boolean().optional(),
+  }),
+});
+
+export const forgotPasswordSchema = z.object({
+  body: z.object({ email }),
+});
+
+export const resetPasswordSchema = z.object({
+  body: z.object({
+    token: z.string({ error: 'Reset token is required' }).min(10, 'Invalid reset token'),
+    password,
+  }),
+});
+
+export const changePasswordSchema = z.object({
+  body: z.object({
+    currentPassword: z.string({ error: 'Current password is required' }).min(1),
+    newPassword: password,
+  }),
+});
+
+export const preferencesSchema = z.object({
+  body: z.object({
+    aiEnabled: z.boolean().optional(),
+    acceptPrivacy: z.boolean().optional(),
+  }).refine(
+    (body) => typeof body.aiEnabled === 'boolean' || body.acceptPrivacy === true,
+    'No preference changes provided',
+  ),
+});
+
+export const deleteAccountSchema = z.object({
+  body: z.object({
+    password: z.string({ error: 'Password is required' }).min(1, 'Password is required'),
   }),
 });
 

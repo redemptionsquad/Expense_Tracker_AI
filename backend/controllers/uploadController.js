@@ -2,7 +2,8 @@ import fs from 'fs';
 import { ObjectId } from 'mongodb';
 import CategoryCorrection from '../models/CategoryCorrection.js';
 import { CATEGORY_SET } from '../constants/categories.js';
-import { replaceUserTransactions } from '../utils/replaceTransactions.js';
+import { mergeUserTransactions } from '../utils/mergeTransactions.js';
+import User from '../models/User.js';
 
 const ALLOWED_EXTENSIONS = new Set(['pdf', 'csv', 'xls', 'xlsx']);
 const DEFAULT_PARSER_URL = 'http://127.0.0.1:8001/parse';
@@ -89,9 +90,11 @@ export const uploadStatement = async (req, res) => {
     }
 
     const { password } = req.body;
+    const aiEnabled = req.user?.aiEnabled === true;
     const fileBlob = new Blob([fileBuffer], { type: mimeType });
     const formData = new FormData();
     formData.append('file', fileBlob, req.file.originalname);
+    formData.append('enable_ai', aiEnabled ? 'true' : 'false');
     if (password) {
       formData.append('password', password);
     }
@@ -155,7 +158,10 @@ export const uploadStatement = async (req, res) => {
       });
     }
 
-    await replaceUserTransactions(new ObjectId(req.user._id), finalResults);
+    const mergeResult = await mergeUserTransactions(
+      new ObjectId(req.user._id),
+      finalResults,
+    );
 
     if (parseResult.category_cache_updates && typeof parseResult.category_cache_updates === 'object') {
       try {
@@ -167,11 +173,36 @@ export const uploadStatement = async (req, res) => {
       }
     }
 
+    // Refresh last-upload metadata for onboarding / settings surfaces.
+    try {
+      await User.getCollection().updateOne(
+        { _id: new ObjectId(req.user._id) },
+        {
+          $set: {
+            lastUploadAt: new Date(),
+            lastUploadBank: String(parseResult.bank || 'Unknown'),
+            updatedAt: new Date(),
+          },
+        },
+      );
+    } catch (metaError) {
+      console.error('Failed to update upload metadata:', metaError.message);
+    }
+
+    const bank = parseResult.bank || 'Unknown';
     return res.status(200).json({
       code: 200,
-      message: `Successfully parsed ${finalResults.length} transactions from ${parseResult.bank || 'the statement'}.`,
-      bank: parseResult.bank || 'Unknown',
-      transactionCount: finalResults.length,
+      message:
+        mergeResult.addedCount === 0
+          ? `Parsed ${mergeResult.totalParsed} transactions from ${bank}. All were already in your ledger.`
+          : `Added ${mergeResult.addedCount} new transaction${mergeResult.addedCount === 1 ? '' : 's'} from ${bank}`
+            + (mergeResult.skippedCount > 0
+              ? ` (${mergeResult.skippedCount} duplicate${mergeResult.skippedCount === 1 ? '' : 's'} skipped).`
+              : '.'),
+      bank,
+      transactionCount: mergeResult.totalParsed,
+      addedCount: mergeResult.addedCount,
+      skippedCount: mergeResult.skippedCount,
       summary: parseResult.summary,
       insights: parseResult.insights,
     });

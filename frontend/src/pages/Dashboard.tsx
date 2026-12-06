@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useOutletContext, Link } from 'react-router-dom';
 import { getDashboardData } from '../api';
@@ -29,7 +29,11 @@ import {
   ChevronDown,
   ChevronUp,
   SlidersHorizontal,
+  FileUp,
 } from 'lucide-react';
+import AIInsightsCard from '../components/AIInsightsCard';
+import CategoryBudgets from '../components/CategoryBudgets';
+import RecurringSubscriptions from '../components/RecurringSubscriptions';
 import type { LayoutOutletContext, CategoryComparisonItem, MonthlyDatum } from '../types';
 
 const COLORS = ['#203FB8', '#1C6B4A', '#B23A2C', '#8F600E', '#5A3F96', '#0F6E8C', '#A8457A', '#41504A'];
@@ -106,14 +110,31 @@ const Dashboard = () => {
 
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>('ALL');
   const [showAllMoMCategories, setShowAllMoMCategories] = useState(false);
+  const [uploadToast, setUploadToast] = useState('');
 
   const {
-    data = { totalIncome: 0, totalExpense: 0, categoryData: [], monthlyData: [], months: [] },
+    data = {
+      totalIncome: 0,
+      totalExpense: 0,
+      categoryData: [],
+      monthlyData: [],
+      months: [],
+      insights: [],
+      recurringExpenses: [],
+    },
     isLoading,
   } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => getDashboardData(),
   });
+
+  useEffect(() => {
+    const message = window.sessionStorage.getItem('expenseai_last_upload_message');
+    if (message) {
+      setUploadToast(message);
+      window.sessionStorage.removeItem('expenseai_last_upload_message');
+    }
+  }, [data.monthlyData?.length]);
 
   const months = useMemo<MonthlyDatum[]>(() => {
     return data.months || data.monthlyData || [];
@@ -279,8 +300,79 @@ const Dashboard = () => {
   const balance = income - expense;
   const savingsRate = income > 0 ? Math.max(0, Math.round((balance / income) * 100)) : 0;
 
+  const isEmptyLedger = months.length === 0 && (data.totalExpense || 0) === 0 && (data.totalIncome || 0) === 0;
+
+  if (isEmptyLedger) {
+    return (
+      <div className="space-y-5">
+        {uploadToast && (
+          <div className="rounded-[5px] border border-credit/30 bg-credit/5 px-3 py-2 text-sm text-credit">
+            {uploadToast}
+          </div>
+        )}
+        <div className="card-obsidian overflow-hidden p-0">
+          <div className="border-b border-rule bg-paper-sunken px-5 py-4">
+            <p className="text-[11px] font-semibold text-ink-faint">First-time setup</p>
+            <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-ink">
+              Upload your first statement
+            </h1>
+            <p className="mt-1 max-w-2xl text-sm text-ink-soft">
+              Import a bank PDF, CSV, or Excel file. ExpenseAI will categorize transactions and keep
+              every month in your permanent ledger.
+            </p>
+          </div>
+          <div className="grid gap-4 p-5 md:grid-cols-3">
+            {[
+              {
+                step: '1',
+                title: 'Choose a statement',
+                body: 'HDFC, ICICI, SBI, Indian Bank, Axis, or Kotak.',
+              },
+              {
+                step: '2',
+                title: 'Import once',
+                body: 'Password PDFs are supported. Duplicates are skipped automatically.',
+              },
+              {
+                step: '3',
+                title: 'Review the ledger',
+                body: 'Fix categories, compare months, and set budgets.',
+              },
+            ].map((item) => (
+              <div key={item.step} className="rounded-[5px] border border-rule bg-paper p-4">
+                <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-[5px] border border-stamp/30 bg-stamp/10 text-xs font-bold text-stamp">
+                  {item.step}
+                </div>
+                <h3 className="text-sm font-bold text-ink">{item.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-ink-soft">{item.body}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col gap-3 border-t border-rule px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-xs text-ink-soft">
+              <FileUp size={15} className="text-stamp" />
+              Your history stays forever. New uploads merge instead of replacing.
+            </div>
+            {openUploadModal && (
+              <button onClick={openUploadModal} className="btn-emerald px-4 py-2 text-xs font-semibold">
+                <Upload size={14} />
+                Upload first statement
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
+      {uploadToast && (
+        <div className="rounded-[5px] border border-credit/30 bg-credit/5 px-3 py-2 text-sm text-credit">
+          {uploadToast}
+        </div>
+      )}
+
       {/* Period strip */}
       <div className="card-obsidian flex flex-col justify-between gap-3 p-3 lg:flex-row lg:items-center">
         <div className="flex items-center gap-2 text-xs">
@@ -683,6 +775,23 @@ const Dashboard = () => {
               <p className="mt-1 text-xs">Import statements to build the cash-flow comparison.</p>
             </div>
           )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <div className="xl:col-span-1">
+          <AIInsightsCard
+            insights={data.insights || []}
+            topMerchant={data.topMerchant || undefined}
+            highestCategory={data.highestCategory || undefined}
+            totalExpense={expense}
+          />
+        </div>
+        <div className="xl:col-span-1">
+          <CategoryBudgets categoryData={categories} />
+        </div>
+        <div className="xl:col-span-1">
+          <RecurringSubscriptions recurringExpenses={data.recurringExpenses || []} />
         </div>
       </div>
 
