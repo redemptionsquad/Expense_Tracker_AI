@@ -1,0 +1,2 @@
+# Keep this folder, but never commit real bank PDFs here.
+# Use anonymized fixtures under bank_parser/fixtures/ instead.

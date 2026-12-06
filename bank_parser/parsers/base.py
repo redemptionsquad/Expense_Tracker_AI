@@ -394,6 +394,10 @@ class BaseBankParser:
                     2,
                 )
                 apply(transactions[i], diff)
+            # Oldest-first statements leave the first row unsigned without an
+            # opening balance. Infer it by checking which sign keeps the
+            # running balance path consistent through the statement.
+            self._infer_first_row_sign(transactions)
 
         # Keep type and sign consistent. Rows that could not be inferred keep
         # the parser's default (debit) instead of silently becoming income.
@@ -405,6 +409,32 @@ class BaseBankParser:
                 tx["amount"] = abs(amount)
 
         return transactions
+
+    def _infer_first_row_sign(self, transactions: List[Dict[str, Any]]) -> None:
+        """Infer debit/credit for the first chronological row via balance continuity."""
+        if len(transactions) < 2:
+            return
+
+        first = transactions[0]
+        amount = abs(float(first.get("amount") or 0.0))
+        if amount <= 0 or first.get("balance") is None:
+            return
+
+        for signed in (amount, -amount):
+            opening = float(first.get("balance") or 0.0) - signed
+            running = opening
+            ok = True
+            for i, tx in enumerate(transactions):
+                step = signed if i == 0 else float(tx.get("amount") or 0.0)
+                running = round(running + step, 2)
+                bal = tx.get("balance")
+                if bal is None or abs(running - float(bal)) > 0.05:
+                    ok = False
+                    break
+            if ok:
+                first["amount"] = signed
+                first["type"] = "credit" if signed > 0 else "debit"
+                return
 
     def extract_upi_details(self, description: str) -> Dict[str, str]:
         """

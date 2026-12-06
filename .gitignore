@@ -23,6 +23,10 @@ backend/uploads/
 bank_parser/category_cache*.json
 bank_parser/category_cache*.json.tmp
 
+# Never commit real personal bank statements
+bank_parser/test_files/*
+!bank_parser/test_files/.gitkeep
+
 # Build
 build/
 dist/

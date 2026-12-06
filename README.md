@@ -25,6 +25,7 @@ bank_parser (FastAPI, :8001)  ── PDF/CSV/Excel extraction, rules, optional L
 ## Features
 
 - PDF, CSV, XLS, and XLSX statement uploads with a 15 MB limit.
+- Bank parsers for **HDFC, ICICI, SBI, Indian Bank, Axis, and Kotak**.
 - Password-protected PDF support (the password is used for parsing only and is
   never stored).
 - Rule-based categorization with an optional, time-bounded AI fallback.
@@ -33,6 +34,7 @@ bank_parser (FastAPI, :8001)  ── PDF/CSV/Excel extraction, rules, optional L
 - httpOnly cookie authentication; no JWT is exposed to page JavaScript.
 - Upload replacement, validation, rate limiting, CSRF header protection, and
   per-user database indexes.
+- Automated bank-fixture accuracy scoring (`python -m accuracy` in `bank_parser/`).
 
 ## Prerequisites
 
@@ -154,12 +156,17 @@ curl -c cookies.txt -H 'Content-Type: application/json' \
 # Backend unit tests (Node test runner)
 cd backend && npm test
 
-# Parser sign + categorizer tests
-python3 -m unittest discover -s bank_parser/tests -v
+# Parser unit tests + bank fixture accuracy (must stay at 100%)
+cd bank_parser
+python -m unittest discover -s tests -v
+python -m accuracy
 
 # Frontend lint and production build
 cd frontend && npm run lint && npm run build
 ```
+
+Anonymized fixtures live in `bank_parser/fixtures/`. Never commit real bank PDFs
+(see `bank_parser/test_files/` — gitignored except `.gitkeep`).
 
 ## Production Notes
 

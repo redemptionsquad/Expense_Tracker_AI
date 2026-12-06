@@ -23,6 +23,8 @@ from parsers.icici import ICICIBankParser
 from parsers.indian_bank import IndianBankParser
 from parsers.hdfc import HDFCBankParser
 from parsers.sbi import SBIBankParser
+from parsers.axis import AxisBankParser
+from parsers.kotak import KotakBankParser
 
 # Load environment variables (dynamically locate backend/.env relative to this file)
 backend_env = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend", ".env"))
@@ -621,6 +623,10 @@ def parse_statement(
             parser = HDFCBankParser()
         elif bank == "SBI":
             parser = SBIBankParser()
+        elif bank == "Axis":
+            parser = AxisBankParser()
+        elif bank == "Kotak":
+            parser = KotakBankParser()
 
         # If bank is supported and it is a PDF, try regex parser
         if parser is not None and is_pdf and not transactions:

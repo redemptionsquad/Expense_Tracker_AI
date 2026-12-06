@@ -1,0 +1,25 @@
+{
+  "bank": "SBI",
+  "transactions": [
+    {
+      "date": "2024-04-01",
+      "description": "SALARY CREDIT ACME",
+      "amount": 50000.0
+    },
+    {
+      "date": "2024-04-02",
+      "description": "UPI SWIGGY FOOD",
+      "amount": -450.0
+    },
+    {
+      "date": "2024-04-03",
+      "description": "UPI UBER TRIP",
+      "amount": -220.0
+    },
+    {
+      "date": "2024-04-04",
+      "description": "ATM CASH WDL",
+      "amount": -2000.0
+    }
+  ]
+}
